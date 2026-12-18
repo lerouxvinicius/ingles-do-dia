@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Inglês do dia</title>
+<meta name="description" content="Lição diária de inglês com áudio, prática de fala por repetição, vocabulário e exercícios.">
+<meta name="theme-color" content="#e4002b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#f1f1f1);--mut:light-dark(#666,#a5a5a5);--line:light-dark(#d9d9d9,#2c2c2c);--red:#e4002b;--soft:light-dark(#f4f4f4,#1a1a1a);--ok:light-dark(#0a7a3d,#4cd08a)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip;padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+h1,h2,h3{font-weight:800;line-height:1.1;margin:0;letter-spacing:-.01em}
+h2{font-size:26px;margin-bottom:10px}
+.wrap{max-width:720px;margin:0 auto;padding:0 18px}
+button{font:600 15px system-ui,sans-serif;min-height:44px;padding:0 16px;border:2px solid var(--ink);background:var(--bg);color:var(--ink);cursor:pointer;border-radius:22px}
+button.pri{background:var(--red);border-color:var(--red);color:#fff}
+button:disabled{opacity:.45}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+input,textarea{font:16px system-ui,sans-serif;width:100%;padding:10px 14px;border:2px solid var(--line);background:var(--bg);color:var(--ink);border-radius:14px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.mut{color:var(--mut);font-size:14px}
+.box{background:var(--soft);padding:14px 16px;margin:10px 0;border-radius:14px}
+section{display:none;padding:18px 0 24px}section.on{display:block}
+.next{margin-top:22px;width:100%}
+a{color:var(--red)}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+header{padding:calc(18px + env(safe-area-inset-top)) 0 6px}
+.date{font-size:14px;color:var(--mut)}
+header h1{font-size:30px;margin:4px 0 8px}
+.focus{display:inline-block;background:var(--red);color:#fff;font-weight:700;padding:3px 10px;border-radius:6px;font-size:14px}
+.stats{display:flex;gap:18px;margin-top:12px}
+.stats b{display:block;font-size:28px;line-height:1}.stats span{font-size:12px;color:var(--mut)}
+
+#tabs{position:fixed;left:0;right:0;bottom:0;z-index:5;background:var(--bg);border-top:2px solid var(--ink);display:grid;grid-template-columns:repeat(6,minmax(0,1fr));padding-bottom:env(safe-area-inset-bottom)}
+#tabs button{border:0;border-radius:0;min-height:64px;padding:6px 2px;font-size:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;background:none}
+#tabs i{display:block;width:22px;height:22px;border-radius:50%;border:2px solid currentColor;font:700 11px/18px system-ui,sans-serif;font-style:normal;text-align:center}
+#tabs button.done i{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+#tabs button.on{color:var(--red);box-shadow:inset 0 4px 0 var(--red)}
+#tabs button.on i{background:var(--red);border-color:var(--red);color:#fff}
+@media(min-width:900px){body{padding-bottom:0}#tabs{position:sticky;top:0;bottom:auto;border-top:0;border-bottom:2px solid var(--ink);max-width:720px;margin:0 auto}}
+
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
+.card{border:2px solid var(--line);padding:12px;border-radius:14px}
+.card b{font-size:18px}
+.card button,.sm{min-height:38px;padding:0 12px;font-size:14px}
+.ex{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line)}
+.ex button{flex:none}
+.ex .pt{color:var(--mut);font-size:14px}
+.voc{border-bottom:1px solid var(--line);padding:12px 0}
+.voc b{font-size:18px}
+
+.chat{display:flex;flex-direction:column;gap:8px;margin:12px 0}
+.b{padding:10px 14px;max-width:88%;border-radius:18px}
+.b.t{background:var(--soft);align-self:flex-start;border-bottom-left-radius:4px}
+.b.u{border:2px solid var(--ink);align-self:flex-end;border-bottom-right-radius:4px}
+.model{border-left:4px solid var(--red);padding:8px 12px;margin-left:auto;max-width:88%;font-size:15px}
+.dock{background:var(--bg);padding:10px 0;border-top:1px solid var(--line)}
+.mic{width:72px;height:72px;border-radius:50%;padding:0;background:var(--ink);color:var(--bg);font-size:13px}
+.mic.on{background:var(--red);border-color:var(--red);color:#fff;box-shadow:0 0 0 8px light-dark(#fbd5dc,#4a0d18)}
+.sh{border:2px solid var(--line);border-radius:14px;padding:12px;margin:10px 0}
+.sh .tgt{font-size:18px;margin-bottom:8px}
+.w-ok{color:var(--ok);font-weight:700}.w-no{color:var(--red);text-decoration:underline}
+.res{font-size:14px;margin-top:6px}
+.score{font-size:64px;font-weight:800;color:var(--red);line-height:1}
+.list button{width:100%;text-align:left;margin:4px 0;border-radius:12px;border-color:var(--line)}
+</style>
+</head>
+<body>
+
+<header class="wrap">
+  <div class="date" id="date"></div>
+  <h1 id="title">Inglês do dia</h1>
+  <span class="focus" id="focus"></span>
+  <div class="stats">
+    <div><b id="nles">1</b><span>lição</span></div>
+    <div><b id="streak">0</b><span>dias seguidos</span></div>
+    <div><b id="last">–</b><span>última nota</span></div>
+  </div>
+  <div class="row" id="msg" style="margin-top:10px"></div>
+</header>
+<nav id="tabs" aria-label="Etapas da lição"></nav>
+
+<main class="wrap">
+<section id="s-review">
+  <h2>Revisão</h2>
+  <p class="mut">Primeiro, as palavras que você esqueceu. Tente lembrar o significado antes de abrir.</p>
+  <div class="cards" id="review"></div>
+</section>
+
+<section id="s-learn">
+  <h2 id="cname">Conceito do dia</h2>
+  <div id="concept"></div>
+  <h3 style="margin:22px 0 4px;font-size:20px" id="vtitle">Vocabulário</h3>
+  <div id="vocab"></div>
+</section>
+
+<section id="s-listen">
+  <h2>Ouvir</h2>
+  <p class="mut">Ouça sem ler. Responda às perguntas. Só abra o texto no fim.</p>
+  <div class="row">
+    <button class="pri" id="play">Ouvir o diálogo</button>
+    <button id="stop">Parar</button>
+  </div>
+  <label class="row mut" for="rate" style="margin-top:10px">Velocidade <input id="rate" type="range" min="0.6" max="1.2" step="0.1" value="0.9" style="width:150px;border:0;padding:0"> <span id="rv">0.9</span></label>
+  <div id="lq"></div>
+  <details class="box"><summary>Mostrar o texto do diálogo</summary><div id="script"></div></details>
+</section>
+
+<section id="s-speak">
+  <h2>Falar</h2>
+  <p class="mut"><b>Repita:</b> ouça a frase, toque no microfone e repita. As palavras em vermelho são as que não foram reconhecidas.</p>
+  <div id="shadow"></div>
+  <h3 style="margin:24px 0 4px;font-size:20px">Responda</h3>
+  <p class="mut">Responda falando. Depois compare com uma resposta modelo.</p>
+  <div class="chat" id="chat"></div>
+  <div class="dock">
+    <textarea id="say" rows="2" placeholder="Fale ou digite sua resposta em inglês"></textarea>
+    <div class="row" style="margin-top:10px;justify-content:center">
+      <button id="again">Ouvir de novo</button>
+      <button class="mic" id="mic">Falar</button>
+      <button class="pri" id="send">Enviar</button>
+    </div>
+    <p class="mut" id="micst" style="text-align:center;margin:6px 0 0"></p>
+  </div>
+  <div class="box">Quer conversar livremente com correção de cada frase? Use o professor com IA no Claude: <a id="claude" href="https://claude.ai/artifact/JETodtBm81UMjaxzZvUMYh">abrir no Claude</a>.</div>
+</section>
+
+<section id="s-ex">
+  <h2>Praticar</h2>
+  <p class="mut">Tente sozinho. Depois toque em Corrigir.</p>
+  <div id="exs"></div>
+  <button class="pri" id="check">Corrigir</button>
+</section>
+
+<section id="s-end">
+  <h2>Nota da lição</h2>
+  <p class="mut">A nota junta os exercícios (60%) e a repetição de frases (40%). Com 8 ou mais, a próxima lição é liberada; abaixo disso, vale repetir esta.</p>
+  <button class="pri" id="finish">Calcular nota e concluir</button>
+  <div id="eval"></div>
+  <h3 style="margin:28px 0 6px;font-size:20px">Todas as lições</h3>
+  <div class="list" id="all"></div>
+  <p class="mut" style="margin-top:20px">Seu progresso fica salvo só neste aparelho.</p>
+</section>
+</main>
+
+<script src="lessons.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
