@@ -3,83 +3,98 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm = s => String(s).toLowerCase().replace(/[’‘]/g, "'").replace(/[^a-z0-9' ]+/g, ' ').replace(/\s+/g, ' ').trim();
 const dayKey = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const icon = (id, cls = 'ico') => `<svg class="${cls}"><use href="#i-${id}"/></svg>`;
 const L = window.LESSONS;
 const KEY = 'ingles-do-dia-v1';
+const FOCUS_ICON = {'Gramática': 'book', 'Vocabulário': 'pen', 'Situação nos EUA': 'plane', 'Entrevista': 'brief', 'Conversa livre': 'ball', 'Revisão': 'loop'};
 
-let S = {cur: 0, scores: {}, streak: 0, lastDate: null, review: []};
+let S = {cur: 0, scores: {}, streak: 0, lastDate: null, review: [], spoken: 0};
 try { S = Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
+S.spoken = S.spoken || 0;
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
 
-let lesson, shadowScores = {}, answers = {};
+let lesson, li = 0, shadowScores = {}, answers = {}, rate = 0.9, si = 0;
 
 /* ---------- voz ---------- */
 const synth = window.speechSynthesis;
 let voices = [];
 const loadVoices = () => { voices = synth ? synth.getVoices().filter(v => /^en(-|_)/i.test(v.lang)) : []; };
 if (synth) { loadVoices(); synth.onvoiceschanged = loadVoices; }
-const pick = i => {
-  const us = voices.filter(v => /en(-|_)US/i.test(v.lang));
-  const pool = us.length ? us : voices;
-  return pool.length ? pool[i % pool.length] : null;
-};
-function speak(text, i = 0, queue = false) {
+const pick = i => { const us = voices.filter(v => /en(-|_)US/i.test(v.lang)); const p = us.length ? us : voices; return p.length ? p[i % p.length] : null; };
+function speak(text, i = 0, queue = false, hooks = {}) {
   if (!synth) return;
   if (!queue) synth.cancel();
   const u = new SpeechSynthesisUtterance(text);
-  u.lang = 'en-US'; u.rate = +$('#rate').value; const v = pick(i); if (v) u.voice = v;
+  u.lang = 'en-US'; u.rate = rate; const v = pick(i); if (v) u.voice = v;
+  if (hooks.start) u.onstart = hooks.start; if (hooks.end) u.onend = hooks.end;
   synth.speak(u);
 }
 
 /* ---------- microfone ---------- */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-function listen(onText, btn) {
+function listen(onText, onState) {
   if (!SR) return null;
-  const r = new SR(); r.lang = 'en-US'; r.interimResults = true; r.maxAlternatives = 1;
+  const r = new SR(); r.lang = 'en-US'; r.interimResults = true;
   let final = '';
   r.onresult = e => {
     let interim = '';
     for (let i = e.resultIndex; i < e.results.length; i++) {
-      if (e.results[i].isFinal) final += e.results[i][0].transcript + ' ';
-      else interim += e.results[i][0].transcript;
+      if (e.results[i].isFinal) final += e.results[i][0].transcript + ' '; else interim += e.results[i][0].transcript;
     }
     onText(final.trim(), interim, false);
   };
-  r.onend = () => { btn.classList.remove('on'); btn.textContent = btn.dataset.label || 'Falar'; onText(final.trim(), '', true); };
-  r.onerror = e => { $('#micst').textContent = e.error === 'not-allowed' ? 'Permita o microfone nas configurações do navegador.' : 'Não entendi. Tente de novo.'; };
-  btn.classList.add('on'); btn.textContent = 'Ouvindo'; r.start();
+  r.onend = () => { onState(false); onText(final.trim(), '', true); };
+  r.onerror = e => { if (e.error === 'not-allowed') onText('', '', true, 'Permita o microfone nas configurações do navegador.'); };
+  onState(true); r.start();
   return r;
 }
 
-/* ---------- comparação de frases ---------- */
+/* ---------- comparação ---------- */
 function diff(target, said) {
   const t = norm(target).split(' '), s = norm(said).split(' ');
-  const m = t.map(() => s.map(() => 0));
+  const m = Array.from({length: t.length + 1}, () => new Array(s.length + 1).fill(0));
   for (let i = t.length - 1; i >= 0; i--) for (let j = s.length - 1; j >= 0; j--)
-    m[i][j] = t[i] === s[j] ? 1 + ((m[i + 1] || [])[j + 1] || 0) : Math.max((m[i + 1] || [])[j] || 0, m[i][j + 1] || 0);
+    m[i][j] = t[i] === s[j] ? 1 + m[i + 1][j + 1] : Math.max(m[i + 1][j], m[i][j + 1]);
   const hit = new Set(); let i = 0, j = 0;
-  while (i < t.length && j < s.length) {
-    if (t[i] === s[j]) { hit.add(i); i++; j++; }
-    else if (((m[i + 1] || [])[j] || 0) >= (m[i][j + 1] || 0)) i++; else j++;
-  }
+  while (i < t.length && j < s.length) { if (t[i] === s[j]) { hit.add(i); i++; j++; } else if (m[i + 1][j] >= m[i][j + 1]) i++; else j++; }
   return {html: t.map((w, k) => `<span class="${hit.has(k) ? 'w-ok' : 'w-no'}">${esc(w)}</span>`).join(' '), pct: Math.round(100 * hit.size / t.length)};
 }
 
-/* ---------- telas ---------- */
-const PG = [['s-review','revisao','Revisão'],['s-learn','aprender','Aprender'],['s-listen','ouvir','Ouvir'],['s-speak','falar','Falar'],['s-ex','praticar','Praticar'],['s-end','nota','Nota']];
-const seen = new Set();
-$('#tabs').innerHTML = PG.map((p, i) => `<button data-go="${p[1]}" id="t-${p[1]}"><i>${i + 1}</i>${p[2]}</button>`).join('');
-PG.forEach((p, i) => { if (i < PG.length - 1) { const b = document.createElement('button'); b.className = 'pri next'; b.textContent = 'Próximo: ' + PG[i + 1][2]; b.dataset.go = PG[i + 1][1]; document.getElementById(p[0]).append(b); } });
+/* ---------- navegação ---------- */
+const PG = [['s-path','trilha','Trilha','path'],['s-learn','aprender','Aprender','book'],['s-listen','ouvir','Ouvir','head'],['s-speak','falar','Falar','mic'],['s-ex','praticar','Praticar','pen'],['s-prog','progresso','Progresso','chart']];
+$('#tabsin').innerHTML = PG.map(p => `<button data-go="${p[1]}" id="t-${p[1]}">${icon(p[3])}${p[2]}</button>`).join('');
+[1, 2, 3].forEach(i => { const b = document.createElement('button'); b.className = 'cta'; b.textContent = 'Continuar para ' + PG[i + 1][2]; b.dataset.go = PG[i + 1][1]; document.getElementById(PG[i][0]).append(b); });
 function go(h) {
   const p = PG.find(x => x[1] === h) || PG[0];
-  PG.forEach(x => { document.getElementById(x[0]).classList.toggle('on', x === p); $('#t-' + x[1]).classList.toggle('on', x === p); });
-  seen.add(p[1]); seen.forEach(s => $('#t-' + s).classList.add('done'));
+  PG.forEach(x => { document.getElementById(x[0]).classList.toggle('on', x === p); const t = $('#t-' + x[1]); t.classList.toggle('on', x === p); t.setAttribute('aria-current', x === p ? 'page' : 'false'); });
   if (location.hash.slice(1) !== p[1]) history.replaceState(null, '', '#' + p[1]);
-  window.scrollTo(0, 0); synth && synth.cancel();
+  window.scrollTo(0, 0); stopAll();
+  if (p[1] === 'progresso') drawProgress();
 }
-document.addEventListener('click', e => { const g = e.target.closest('[data-go]'); if (g) go(g.dataset.go); const h = e.target.closest('[data-hear]'); if (h) speak(h.dataset.hear); });
+document.addEventListener('click', e => {
+  const g = e.target.closest('[data-go]'); if (g) go(g.dataset.go);
+  const h = e.target.closest('[data-hear]'); if (h) speak(h.dataset.hear);
+});
 addEventListener('hashchange', () => go(location.hash.slice(1)));
 
-/* ---------- revisão ---------- */
+/* ---------- trilha ---------- */
+function unlocked() { return Math.max(S.cur, ...Object.keys(S.scores).map(Number), 0); }
+function drawPath() {
+  $('#date').textContent = new Date().toLocaleDateString('pt-BR', {weekday: 'long', day: 'numeric', month: 'long'});
+  const u = unlocked();
+  $('#path').innerHTML = '<span class="fill" id="pfill"></span>' + L.map((l, i) => {
+    const st = i === li ? 'cur' : S.scores[i] >= 8 ? 'done' : i > u ? 'lock' : '';
+    const dot = st === 'done' ? icon('check') : st === 'lock' ? icon('lock') : st === 'cur' ? icon('play') : `<span style="font-size:13px;font-weight:600">${i + 1}</span>`;
+    const sub = S.scores[i] != null ? `${l.focus}, nota ${S.scores[i]}` : l.focus;
+    return `<button class="node ${st}" data-pick="${i}" ${st === 'lock' ? 'disabled' : ''}><span class="dot">${dot}</span><span class="tile">${icon(FOCUS_ICON[l.focus] || 'book')}</span><span><b>${esc(l.title)}</b><small>${esc(sub)}</small></span><span class="go">${st === 'lock' ? '' : icon('chev')}</span></button>`;
+  }).join('');
+  const nodes = [...document.querySelectorAll('.node')], last = nodes[Math.min(u, nodes.length - 1)];
+  requestAnimationFrame(() => { const f = $('#pfill'); if (f && last) f.style.height = Math.max(0, last.offsetTop + last.offsetHeight / 2 - 24) + 'px'; });
+  $('#streak1').textContent = S.streak || 0;
+}
+$('#path').addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (b && !b.disabled) { openLesson(+b.dataset.pick); go('aprender'); } });
+
+/* ---------- aprender ---------- */
 function addWord(term, meaning) {
   let r = S.review.find(x => x.term === term);
   if (r) r.misses++; else S.review.push({term, meaning, misses: 1, ok: 0});
@@ -87,140 +102,154 @@ function addWord(term, meaning) {
 }
 function drawReview() {
   const list = S.review.filter(r => r.misses > r.ok).sort((a, b) => (b.misses - b.ok) - (a.misses - a.ok)).slice(0, 10);
-  $('#review').innerHTML = list.length ? list.map((r, i) => `<div class="card"><b>${esc(r.term)}</b><div class="mut" id="rm${i}" hidden>${esc(r.meaning)}</div><div class="row" style="margin-top:8px"><button data-show="${i}">Ver</button><button data-hear="${esc(r.term)}">Ouvir</button><button data-ok="${i}">Lembrei</button><button data-miss="${i}">Esqueci</button></div></div>`).join('')
-    : '<p class="mut">Nada para revisar. Quando você tocar em "Não sabia" numa palavra, ela aparece aqui nas próximas lições.</p>';
+  $('#revp').hidden = !list.length;
+  $('#review').innerHTML = list.map((r, i) => `<div class="rcard"><b>${esc(r.term)}</b><div class="mut" id="rm${i}" hidden>${esc(r.meaning)}</div><div class="row"><button class="sm" data-show="${i}">Ver</button><button class="say sm" data-hear="${esc(r.term)}" aria-label="Ouvir">${icon('vol')}</button></div><div class="row"><button class="sm ok" data-ok="${i}">Lembrei</button><button class="sm no" data-miss="${i}">Esqueci</button></div></div>`).join('');
   $('#review').onclick = e => {
-    const d = e.target.dataset;
+    const d = e.target.closest('button')?.dataset || {};
     if (d.show) $('#rm' + d.show).hidden = false;
     if (d.ok || d.miss) { const r = list[+(d.ok || d.miss)]; d.ok ? r.ok++ : r.misses++; save(); drawReview(); }
   };
 }
-
-/* ---------- aprender ---------- */
 function drawLearn() {
   const c = lesson.concept;
+  $('#ltitle').textContent = lesson.title; $('#lfocus').textContent = lesson.focus;
   $('#cname').textContent = c ? c.name : 'Vocabulário do dia';
-  $('#concept').innerHTML = c ? `<p>${esc(c.explain)}</p>${c.examples.map(x => `<div class="ex"><button class="sm" data-hear="${esc(x[0])}">Ouvir</button><div><div>${esc(x[0])}</div><div class="pt">${esc(x[1])}</div></div></div>`).join('')}<div class="box"><b>Pronúncia:</b> ${esc(c.pron)}</div>` : '<p>Hoje o foco é vocabulário. Ouça cada termo, leia o exemplo em voz alta e marque o que você não sabia.</p>';
+  $('#concept').innerHTML = c
+    ? `<p>${esc(c.explain)}</p>${c.examples.map(x => `<div class="ex"><button class="say" data-hear="${esc(x[0])}" aria-label="Ouvir">${icon('vol')}</button><div><div>${esc(x[0])}</div><div class="pt">${esc(x[1])}</div></div></div>`).join('')}<div class="tip">${icon('mic')}<span>${esc(c.pron)}</span></div>`
+    : '<p>Hoje o foco é vocabulário. Ouça cada termo, leia o exemplo em voz alta e marque o que você não sabia.</p>';
   $('#vtitle').textContent = lesson.vocab.length + ' palavras e frases';
-  $('#vocab').innerHTML = lesson.vocab.map((v, i) => `<div class="voc"><b>${esc(v[0])}</b> <span class="mut">(${esc(v[1])})</span><div>${esc(v[2])}</div><div class="mut">${esc(v[3])}</div><div class="row" style="margin-top:6px"><button class="sm" data-hear="${esc(v[0] + '. ' + v[3])}">Ouvir</button><button class="sm" data-add="${i}">Não sabia</button></div></div>`).join('');
-  $('#vocab').onclick = e => { const i = e.target.dataset.add; if (i !== undefined) { addWord(lesson.vocab[i][0], lesson.vocab[i][2]); e.target.textContent = 'Na revisão'; e.target.disabled = true; } };
+  $('#vocab').innerHTML = lesson.vocab.map((v, i) => `<div class="voc"><button class="say" data-hear="${esc(v[0] + '. ' + v[3])}" aria-label="Ouvir">${icon('vol')}</button><div style="flex:1"><b>${esc(v[0])}</b> <span class="pr">${esc(v[1])}</span><div>${esc(v[2])}</div><div class="mut">${esc(v[3])}</div><button class="sm ghost" data-add="${i}" style="margin-top:8px">Não sabia</button></div></div>`).join('');
+  $('#vocab').onclick = e => { const b = e.target.closest('[data-add]'); if (b) { const v = lesson.vocab[+b.dataset.add]; addWord(v[0], v[2]); b.textContent = 'Na revisão'; b.disabled = true; } };
 }
 
 /* ---------- ouvir ---------- */
-function drawListen() {
-  $('#script').innerHTML = lesson.dialog.map(l => `<p><b>${esc(l[0])}:</b> ${esc(l[1])}</p>`).join('');
-  $('#lq').innerHTML = lesson.questions.map((q, i) => `<div style="margin-top:14px"><label for="lq${i}">${esc(q[0])}</label><input id="lq${i}"><div class="res mut" id="la${i}"></div></div>`).join('') +
-    '<button id="lcheck" style="margin-top:12px">Ver respostas</button>';
-  $('#lcheck').onclick = () => lesson.questions.forEach((q, i) => { $('#la' + i).textContent = 'Resposta: ' + q[1]; });
-}
+const bars = n => Array.from({length: n}, (_, i) => `<i style="height:${20 + Math.round(Math.abs(Math.sin(i * 1.7)) * 70)}%;animation-delay:${(i % 9) * 0.07}s"></i>`).join('');
+$('#wave').innerHTML = bars(40);
+$('#bigwave').innerHTML = bars(26);
+$('#speed').innerHTML = [0.7, 0.9, 1].map(r => `<button data-rate="${r}" class="${r === rate ? 'on' : ''}">${r === 1 ? 'Normal' : r === 0.9 ? 'Médio' : 'Lento'}</button>`).join('');
+$('#speed').onclick = e => { const b = e.target.closest('[data-rate]'); if (!b) return; rate = +b.dataset.rate; [...$('#speed').children].forEach(x => x.classList.toggle('on', x === b)); };
+let playing = false;
+function setPlaying(on) { playing = on; $('#player').classList.toggle('live', on); $('#play').innerHTML = icon(on ? 'stop' : 'play'); }
 $('#play').onclick = () => {
   if (!synth) { $('#script').closest('details').open = true; return; }
+  if (playing) { synth.cancel(); setPlaying(false); return; }
   synth.cancel(); const sp = [...new Set(lesson.dialog.map(l => l[0]))];
-  lesson.dialog.forEach(l => speak(l[1], sp.indexOf(l[0]), true));
+  setPlaying(true);
+  lesson.dialog.forEach((l, k) => speak(l[1], sp.indexOf(l[0]), true, k === lesson.dialog.length - 1 ? {end: () => setPlaying(false)} : {}));
 };
-$('#stop').onclick = () => synth && synth.cancel();
-$('#rate').oninput = e => { $('#rv').textContent = e.target.value; };
+function drawListen() {
+  $('#script').innerHTML = lesson.dialog.map(l => `<p><b>${esc(l[0])}:</b> ${esc(l[1])}</p>`).join('');
+  $('#lq').innerHTML = lesson.questions.map((q, i) => `<div class="q"><label for="lq${i}">${esc(q[0])}</label><input id="lq${i}" autocomplete="off"><div class="ans" id="la${i}"></div></div>`).join('');
+}
+$('#lcheck').onclick = () => lesson.questions.forEach((q, i) => { $('#la' + i).textContent = 'Resposta: ' + q[1]; });
 
 /* ---------- falar ---------- */
-let rec = null, pIdx = 0;
-function drawShadow() {
-  $('#shadow').innerHTML = lesson.repeat.map((t, i) => `<div class="sh"><div class="tgt">${esc(t)}</div><div class="row"><button class="sm" data-hear="${esc(t)}">Ouvir</button><button class="sm" data-rep="${i}" data-label="Repetir">Repetir</button></div><div class="res" id="sr${i}"></div></div>`).join('');
-  $('#shadow').onclick = e => {
-    const i = e.target.dataset.rep; if (i === undefined) return;
-    if (!SR) { $('#sr' + i).textContent = 'Microfone indisponível neste navegador. Use o Chrome.'; return; }
-    rec && rec.stop();
-    rec = listen((fin, inter, done) => {
-      const said = (fin + ' ' + inter).trim();
-      if (!done) { $('#sr' + i).textContent = said; return; }
-      if (!fin) { $('#sr' + i).textContent = 'Não ouvi nada. Tente de novo.'; return; }
-      const d = diff(lesson.repeat[i], fin); shadowScores[i] = Math.max(shadowScores[i] || 0, d.pct);
-      $('#sr' + i).innerHTML = d.html + ` <span class="mut">· ${d.pct}%</span>`;
-    }, e.target);
-  };
+let rec = null;
+function stopAll() { synth && synth.cancel(); setPlaying(false); rec && rec.stop(); }
+function drawLine() {
+  const t = lesson.repeat[si];
+  $('#tgt').textContent = t; $('#scount').textContent = (si + 1) + '/' + lesson.repeat.length;
+  $('#prev').disabled = si === 0; $('#nextl').textContent = si === lesson.repeat.length - 1 ? 'Ir para Responda' : 'Próxima frase';
+  $('#sres').innerHTML = ''; $('#micst').textContent = SR ? 'Toque e fale' : 'Microfone indisponível neste navegador. Use o Chrome.';
 }
+$('#hearline').onclick = () => speak(lesson.repeat[si]);
+$('#prev').onclick = () => { if (si > 0) { si--; drawLine(); } };
+$('#nextl').onclick = () => { if (si < lesson.repeat.length - 1) { si++; drawLine(); } else $('#chat').scrollIntoView({behavior: 'smooth', block: 'center'}); };
+$('#mic').onclick = () => {
+  if (!SR) return;
+  if ($('#sayc').classList.contains('listening')) { rec && rec.stop(); return; }
+  synth && synth.cancel();
+  const target = lesson.repeat[si], idx = si;
+  rec = listen((fin, inter, done, err) => {
+    if (err) { $('#micst').textContent = err; return; }
+    if (!done) { $('#micst').textContent = (fin + ' ' + inter).trim() || 'Ouvindo…'; return; }
+    if (!fin) { $('#micst').textContent = 'Não ouvi nada. Toque e fale de novo.'; return; }
+    const d = diff(target, fin); shadowScores[idx] = Math.max(shadowScores[idx] || 0, d.pct); S.spoken++; save();
+    const k = d.pct >= 85 ? ['good', 'Ótima pronúncia!'] : d.pct >= 60 ? ['mid', 'Quase lá. Repita as palavras em vermelho.'] : ['bad', 'Ouça a frase de novo e tente mais uma vez.'];
+    $('#micst').textContent = 'Toque e fale';
+    $('#sres').innerHTML = `<div class="result ${k[0]}">${icon(k[0] === 'good' ? 'check' : 'loop')}<div><b>${k[1]}</b> <span class="mut">${d.pct}%</span><div style="margin-top:4px">${d.html}</div></div></div>`;
+  }, on => { $('#sayc').classList.toggle('listening', on); if (on) $('#micst').textContent = 'Ouvindo…'; });
+};
+
+let pIdx = 0;
 function bubble(cls, text) { const d = document.createElement('div'); d.className = 'b ' + cls; d.textContent = text; $('#chat').append(d); }
-function ask() {
-  const p = lesson.prompts[pIdx];
-  if (!p) { bubble('t', 'Great job! That was the last question. Try again tomorrow with new ones.'); return; }
-  bubble('t', p[0]); speak(p[0]);
-}
-function drawSpeak() { $('#chat').innerHTML = ''; pIdx = 0; drawShadow(); ask(); }
-$('#again').onclick = () => { const p = lesson.prompts[pIdx]; if (p) speak(p[0]); };
+function ask() { const p = lesson.prompts[pIdx]; if (!p) { bubble('t', 'Great job! That was the last question for today.'); return; } bubble('t', p[0]); }
+function drawSpeak() { si = 0; drawLine(); $('#chat').innerHTML = ''; pIdx = 0; ask(); }
 $('#send').onclick = () => {
-  const t = $('#say').value.trim(); const p = lesson.prompts[pIdx]; if (!t || !p) return;
+  const t = $('#say').value.trim(), p = lesson.prompts[pIdx]; if (!t || !p) return;
   bubble('u', t); $('#say').value = '';
   const m = document.createElement('div'); m.className = 'model';
-  m.innerHTML = '<b>Resposta modelo:</b> <span></span><div class="mut">Compare com a sua: o que ela diz que você não disse? Repita a modelo em voz alta.</div>';
-  m.querySelector('span').textContent = p[1];
-  const b = document.createElement('button'); b.className = 'sm'; b.textContent = 'Ouvir modelo'; b.style.marginTop = '6px'; b.onclick = () => speak(p[1]); m.append(b);
-  $('#chat').append(m); pIdx++; setTimeout(ask, 400);
+  m.innerHTML = `<div class="row" style="justify-content:space-between;flex-wrap:nowrap"><b>Resposta modelo</b><button class="say" aria-label="Ouvir">${icon('vol')}</button></div><div class="tx"></div><div class="mut" style="margin-top:4px">O que ela diz que a sua não disse? Repita em voz alta.</div>`;
+  m.querySelector('.tx').textContent = p[1]; m.querySelector('button').onclick = () => speak(p[1]);
+  $('#chat').append(m); pIdx++; setTimeout(ask, 350);
 };
-$('#mic').dataset.label = 'Falar';
-$('#mic').onclick = () => {
-  if (!SR) { $('#micst').textContent = 'Microfone do app indisponível aqui. Toque no microfone do teclado para ditar.'; return; }
-  if ($('#mic').classList.contains('on')) { rec && rec.stop(); return; }
+$('#chat').addEventListener('click', e => { const b = e.target.closest('.b.t'); if (b) speak(b.textContent); });
+$('#rmic').onclick = () => {
+  if (!SR) { $('#rst').textContent = 'Toque no microfone do teclado para ditar.'; return; }
+  if ($('#rmic').classList.contains('on')) { rec && rec.stop(); return; }
   const base = $('#say').value;
-  rec = listen((fin, inter) => { $('#say').value = (base ? base + ' ' : '') + (fin + ' ' + inter).trim(); $('#micst').textContent = ''; }, $('#mic'));
+  rec = listen((fin, inter, done, err) => { if (err) { $('#rst').textContent = err; return; } $('#say').value = (base ? base + ' ' : '') + (fin + ' ' + inter).trim(); }, on => { $('#rmic').classList.toggle('on', on); $('#rst').textContent = on ? 'Ouvindo…' : ''; });
 };
 
 /* ---------- praticar ---------- */
 function drawEx() {
-  $('#exs').innerHTML = lesson.exercises.map((x, i) => `<div style="margin-bottom:16px"><label for="ex${i}">${esc(x[0])}</label><input id="ex${i}" autocomplete="off" autocapitalize="off"><div class="res" id="er${i}"></div></div>`).join('');
+  $('#ecount').textContent = lesson.exercises.length + ' exercícios';
+  $('#exs').innerHTML = lesson.exercises.map((x, i) => `<div class="exq"><label for="ex${i}">${esc(x[0])}</label><input id="ex${i}" autocomplete="off" autocapitalize="off"><div class="res" id="er${i}"></div></div>`).join('');
+  $('#eval').innerHTML = '';
 }
 $('#check').onclick = () => {
   answers = {};
   lesson.exercises.forEach((x, i) => {
     const v = $('#ex' + i).value, out = $('#er' + i);
-    if (!x[1].length) { out.innerHTML = `<span class="mut">Livre. Exemplo de resposta:</span> ${esc(x[2])}`; return; }
+    if (!x[1].length) { out.innerHTML = `<span class="mut">Resposta livre. Um exemplo:</span> ${esc(x[2])}`; return; }
     const ok = x[1].some(a => norm(a) === norm(v)); answers[i] = ok;
     out.innerHTML = ok ? '<span class="w-ok">Certo!</span>' : `<span class="w-no">${v.trim() ? 'Quase.' : 'Em branco.'}</span> Versão certa: ${esc(x[2])}`;
   });
 };
-
-/* ---------- nota ---------- */
 $('#finish').onclick = () => {
   $('#check').onclick();
   const auto = Object.values(answers), ex = auto.length ? auto.filter(Boolean).length / auto.length : 0;
   const sv = lesson.repeat.map((_, i) => shadowScores[i] || 0), sh = sv.reduce((a, b) => a + b, 0) / sv.length / 100;
   const score = Math.round((ex * 6 + sh * 4) * 10) / 10;
-  const today = dayKey(new Date()), y = new Date(); y.setDate(y.getDate() - 1);
-  const y2 = new Date(); y2.setDate(y2.getDate() - 2);
-  if (S.lastDate !== today) S.streak = (S.lastDate === dayKey(y) || (new Date().getDay() === 1 && S.lastDate === dayKey(y2))) ? S.streak + 1 : 1;
-  S.lastDate = today; S.last = score;
-  S.scores[S.cur] = Math.max(S.scores[S.cur] || 0, score);
+  const now = new Date(), y = new Date(), y2 = new Date(); y.setDate(y.getDate() - 1); y2.setDate(y2.getDate() - 2);
+  const today = dayKey(now);
+  if (S.lastDate !== today) S.streak = (S.lastDate === dayKey(y) || (now.getDay() === 1 && S.lastDate === dayKey(y2))) ? (S.streak || 0) + 1 : 1;
+  S.lastDate = today; S.last = score; S.scores[li] = Math.max(S.scores[li] || 0, score);
   let msg;
-  if (score >= 8) { msg = 'Muito bem! A próxima lição está liberada.'; if (S.cur < L.length - 1 && S.cur === Math.max(...Object.keys(S.scores).map(Number))) S.cur++; }
-  else if (score >= 6) msg = 'Bom trabalho. Repita os exercícios e as frases que ficaram em vermelho para passar de 8.';
-  else msg = 'Vale refazer esta lição amanhã com calma, ouvindo cada frase antes de repetir.';
-  save(); header(); drawAll();
-  $('#eval').innerHTML = `<div class="score">${score}/10</div><p>Exercícios: ${Math.round(ex * 100)}% · Repetição: ${Math.round(sh * 100)}%</p><p></p>`;
-  $('#eval p:last-child').textContent = msg;
+  if (score >= 8) { msg = 'Muito bem! A próxima lição está liberada na trilha.'; if (li === unlocked() && li < L.length - 1) S.cur = li + 1; }
+  else if (score >= 6) msg = 'Bom trabalho. Refaça os exercícios e as frases que ficaram em vermelho para passar de 8.';
+  else msg = 'Vale refazer esta lição com calma, ouvindo cada frase antes de repetir.';
+  save(); drawPath();
+  $('#eval').innerHTML = `<div class="panel" style="text-align:center"><div class="score">${score}</div><div class="mut">de 10</div><p>Exercícios ${Math.round(ex * 100)}%, repetição ${Math.round(sh * 100)}%</p><p class="msg"></p><button class="cta" data-go="trilha">Voltar para a trilha</button></div>`;
+  $('#eval .msg').textContent = msg;
 };
-function drawAll() {
-  const unlocked = Math.max(S.cur, ...Object.keys(S.scores).map(Number), 0);
-  $('#all').innerHTML = L.map((l, i) => `<button data-pick="${i}" ${i > unlocked ? 'disabled' : ''}><b>${i + 1}. ${esc(l.title)}</b> <span class="mut">· ${esc(l.focus)}${S.scores[i] != null ? ' · nota ' + S.scores[i] : ''}</span></button>`).join('');
-  $('#all').onclick = e => { const b = e.target.closest('[data-pick]'); if (b && !b.disabled) { open(+b.dataset.pick); go('revisao'); } };
+
+/* ---------- progresso ---------- */
+function drawProgress() {
+  const done = Object.values(S.scores).filter(s => s >= 8).length, pct = Math.round(100 * done / L.length);
+  const vals = Object.values(S.scores), avg = vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : '–';
+  const r = 56, c = 2 * Math.PI * r;
+  $('#ring').innerHTML = `<svg width="132" height="132"><circle cx="66" cy="66" r="${r}" fill="none" stroke="#2e2252" stroke-width="12"/><circle cx="66" cy="66" r="${r}" fill="none" stroke="#5ee6b0" stroke-width="12" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - pct / 100)}"/></svg><div><span><b>${pct}%</b><span class="mut">da fase 1</span></span></div>`;
+  $('#tdone').textContent = done; $('#tavg').textContent = avg; $('#tsh').textContent = S.spoken;
+  $('#streak2').textContent = S.streak || 0;
+  const high = vals.filter(s => s >= 9).length;
+  const goals = [['Concluir 6 lições', done, 6], ['Falar 50 frases em voz alta', S.spoken, 50], ['Tirar 9 ou mais em 3 lições', high, 3], ['Estudar 7 dias seguidos', S.streak || 0, 7]];
+  $('#ms').innerHTML = goals.map(g => { const ok = g[1] >= g[2]; return `<div class="ms ${ok ? 'done' : ''}"><span class="ck">${ok ? icon('check') : ''}</span><div style="flex:1"><div class="row" style="justify-content:space-between"><span>${g[0]}</span><span class="mut">${Math.min(g[1], g[2])}/${g[2]}</span></div><div class="bar"><i style="width:${Math.min(100, 100 * g[1] / g[2])}%"></i></div></div></div>`; }).join('');
 }
 
 /* ---------- montar ---------- */
-function header() {
-  $('#date').textContent = new Date().toLocaleDateString('pt-BR', {weekday: 'long', day: 'numeric', month: 'long'});
-  $('#title').textContent = lesson.title; $('#focus').textContent = lesson.focus;
-  $('#nles').textContent = (L.indexOf(lesson) + 1) + '/' + L.length;
-  $('#streak').textContent = S.streak || 0; $('#last').textContent = S.last ?? '–';
+function openLesson(i) {
+  li = i; lesson = L[i]; shadowScores = {}; answers = {};
+  drawPath(); drawReview(); drawLearn(); drawListen(); drawSpeak(); drawEx();
 }
-function open(i) {
-  lesson = L[i]; shadowScores = {}; answers = {}; $('#eval').innerHTML = '';
-  header(); drawReview(); drawLearn(); drawListen(); drawSpeak(); drawEx(); drawAll();
-}
-open(Math.min(S.cur, L.length - 1));
+openLesson(Math.min(S.cur, L.length - 1));
 go(location.hash.slice(1));
 
 /* ---------- instalar e offline ---------- */
 let deferred = null;
 addEventListener('beforeinstallprompt', e => {
   e.preventDefault(); deferred = e;
-  const b = document.createElement('button'); b.className = 'pri'; b.textContent = 'Instalar app';
+  const b = document.createElement('button'); b.className = 'cta'; b.style.marginTop = '0'; b.textContent = 'Instalar o app no celular';
   b.onclick = async () => { deferred.prompt(); await deferred.userChoice; b.remove(); };
   $('#msg').append(b);
 });
