@@ -6,7 +6,7 @@ const dayKey = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2,
 const icon = (id, cls = 'ico') => `<svg class="${cls}"><use href="#i-${id}"/></svg>`;
 const days = n => n + (n === 1 ? ' dia' : ' dias');
 const L = window.LESSONS;
-const VERSION = 9; // mude junto com o cache em sw.js
+const VERSION = 10; // mude junto com o cache em sw.js
 const PASS = 6; // nota que conclui a lição e abre a próxima
 const KEY = 'ingles-do-dia-v1';
 const FOCUS_ICON = {'Gramática': 'book', 'Vocabulário': 'pen', 'Situação nos EUA': 'plane', 'Entrevista': 'brief', 'Conversa livre': 'ball', 'Revisão': 'loop'};
@@ -243,13 +243,13 @@ function drawMic() {
   $('#micp').hidden = !AppMic.supported;
   $('#mnow').textContent = S.mic ? 'Em uso: ' + S.mic.name + '. O app ouve direto por ele.' : 'Em uso: o microfone que o celular escolhe. Se ele não ouvir você, teste os outros.';
   const rows = mics.length ? mics : S.mic ? [S.mic] : [];
-  $('#mlist').innerHTML = rows.map((d, i) => `<button class="mopt ${S.mic && S.mic.id === d.id ? 'on' : ''}" data-mic="${i}"><span class="txt">${esc(d.name)}<small>${d.res || ''}</small></span><span class="bar"><i id="mb${i}"></i></span></button>`).join('')
+  $('#mlist').innerHTML = rows.map((d, i) => `<div class="mrow"><button class="mopt ${S.mic && S.mic.id === d.id ? 'on' : ''}" data-mic="${i}"><span class="txt">${esc(d.name)}<small>${d.res || ''}</small></span><span class="bar"><i id="mb${i}"></i></span></button>${d.clip ? `<button class="say" data-clip="${i}" aria-label="Ouvir como você soa em ${esc(d.name)}">${icon('vol')}</button>` : ''}</div>`).join('')
     + (S.mic && SR ? '<button class="mopt" data-mic="sys"><span class="txt">Voltar ao reconhecimento do celular</span></button>' : '');
 }
 function useMic(d) {
-  S.mic = d ? {id: d.id, label: d.label, name: d.name} : null; save(); drawMic(); drawLine();
+  S.mic = d ? {id: d.id, label: d.label, name: d.name, raw: !!d.raw} : null; save(); drawMic(); drawLine();
   if (!d) { $('#mst').textContent = ''; return; }
-  const ok = 'Pronto! Suba a tela e toque no microfone amarelo.';
+  const ok = 'Pronto! Suba a tela e toque no microfone amarelo. Os botões de som mostram como sua voz chegou em cada microfone.';
   $('#mst').textContent = 'Preparando o reconhecimento de voz…';
   AppMic.prepare(p => { $('#mst').textContent = 'Baixando o reconhecimento de voz (40 MB, só na primeira vez): ' + p + '%'; })
     .then(() => { if (S.mic) $('#mst').textContent = ok; }, () => { $('#mst').textContent = MIC_ERR.model; });
@@ -257,24 +257,29 @@ function useMic(d) {
 async function testMics() {
   if (testing || busy) return;
   testing = true; $('#mtest').disabled = true; stopAll();
+  const say = t => { $('#mst').textContent = t; };
   try {
-    $('#mst').textContent = 'Se o celular pedir, permita o microfone.';
+    say('Se o celular pedir, permita o microfone.');
     mics = await AppMic.devices(true); drawMic();
+    say('Preparando o reconhecimento de voz…');
+    await AppMic.prepare(p => say('Baixando o reconhecimento de voz (40 MB, só na primeira vez): ' + p + '%'));
+    // Cada microfone é testado com som puro e com os filtros do celular; fica o jeito em que a voz chega melhor.
     for (const [i, d] of mics.entries()) {
-      d.res = 'Testando. Conte em voz alta: one, two, three…'; drawMic();
-      $('#mst').textContent = `Testando ${i + 1} de ${mics.length}: fale sem parar.`;
-      try { d.vol = await AppMic.test(d.id, 4500, v => { const b = $('#mb' + i); if (b) b.style.width = Math.min(100, v * 700) + '%'; }); d.res = d.vol ? 'Ouviu sua voz' : 'Não ouviu nada'; }
-      catch (e) { d.vol = 0; d.res = 'Não ligou'; }
-      drawMic();
+      for (const raw of [true, false]) {
+        d.res = 'Testando…'; drawMic();
+        const r = await AppMic.test(d, raw, t => say(`Teste ${i * 2 + (raw ? 1 : 2)} de ${mics.length * 2}. ${t}`), v => { const b = $('#mb' + i); if (b) b.style.width = Math.min(100, v * 500) + '%'; });
+        if (r.err === 'not-allowed') throw new DOMException('', 'NotAllowedError');
+        if (r.fit != null && (d.fit == null || r.fit > d.fit)) Object.assign(d, {fit: r.fit, clip: r.clip, raw});
+      }
+      d.res = d.fit == null ? 'Não ouviu você' : d.fit > -1.5 ? 'Som bom' : d.fit > -4 ? 'Som razoável' : 'Som ruim'; drawMic();
     }
-    // O som do fone Bluetooth chega mais pobre: só ganha se for bem mais forte que o do celular.
-    const w = d => d.vol * (/bluetooth/i.test(d.label) ? .4 : 1), best = [...mics].sort((a, b) => w(b) - w(a))[0];
-    if (best && best.vol) useMic(best); else $('#mst').textContent = 'Nenhum microfone ouviu você. Confira se o fone está conectado, se a permissão está liberada e teste de novo falando mais alto.';
-  } catch (e) { $('#mst').textContent = MIC_ERR[AppMic.code(e)]; }
+    const best = mics.filter(d => d.fit != null).sort((a, b) => b.fit - a.fit)[0];
+    if (best) useMic(best); else say('Nenhum microfone ouviu você. Confira a permissão e o fone, e teste de novo falando mais alto.');
+  } catch (e) { say(e instanceof DOMException ? MIC_ERR[AppMic.code(e)] : MIC_ERR.model); }
   testing = false; $('#mtest').disabled = false;
 }
 $('#mtest').onclick = testMics;
-$('#mlist').onclick = e => { const b = e.target.closest('[data-mic]'); if (!b || testing || busy) return; useMic(b.dataset.mic === 'sys' ? null : (mics.length ? mics : [S.mic])[+b.dataset.mic]); };
+$('#mlist').onclick = e => { const c = e.target.closest('[data-clip]'); if (c) { if (!testing && !busy) AppMic.play(mics[+c.dataset.clip].clip); return; } const b = e.target.closest('[data-mic]'); if (!b || testing || busy) return; useMic(b.dataset.mic === 'sys' ? null : (mics.length ? mics : [S.mic])[+b.dataset.mic]); };
 $('#sres').addEventListener('click', e => { if (e.target.closest('[data-mictest]')) { $('#micp').scrollIntoView({block: 'center'}); testMics(); } });
 
 /* ---------- praticar ---------- */
