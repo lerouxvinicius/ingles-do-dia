@@ -209,13 +209,26 @@ $('#rmic').onclick = () => {
 /* ---------- praticar ---------- */
 function drawEx() {
   $('#ecount').textContent = lesson.exercises.length + ' exercícios';
-  $('#exs').innerHTML = lesson.exercises.map((x, i) => `<div class="exq"><label for="ex${i}">${esc(x[0])}</label><input id="ex${i}" autocomplete="off" autocapitalize="off"><div class="res" id="er${i}"></div></div>`).join('');
+  $('#exs').innerHTML = lesson.exercises.map((x, i) => `<div class="exq"><label for="ex${i}">${esc(x[0])}</label><input id="ex${i}" autocomplete="off" autocapitalize="off"${isShort(x) ? ' placeholder="Só a palavra ou a frase toda"' : ''}><div class="res" id="er${i}"></div></div>`).join('');
   $('#eval').innerHTML = '';
+}
+// Exercícios em que basta escrever a parte que falta ou que muda.
+const isShort = x => x[0].includes('___') || /^Corrija:/i.test(x[0]);
+// Em "Corrija", aceita qualquer trecho seguido da resposta que contenha tudo o que mudou: "works", "she works"...
+function fixes(wrong, right) {
+  const w = norm(wrong).split(' '), r = norm(right).split(' ');
+  let a = 0, z = 0;
+  while (a < w.length && a < r.length && w[a] === r[a]) a++;
+  while (z < w.length - a && z < r.length - a && w[w.length - 1 - z] === r[r.length - 1 - z]) z++;
+  const end = r.length - z, out = [r.join(' ')];
+  if (end > a) for (let i = 0; i <= a; i++) for (let j = end; j <= r.length; j++) out.push(r.slice(i, j).join(' '));
+  return out;
 }
 // Respostas aceitas. Com lacuna "___", vale a palavra sozinha, a frase com a lacuna preenchida ou a versão certa.
 function accepted(x) {
-  if (!x[0].includes('___')) return x[1].map(norm);
+  if (!isShort(x)) return x[1].map(norm);
   const phrase = x[0].replace(/^[^:_]+:\s*/, '').replace(/\([^)]*\)/g, ' ');
+  if (!x[0].includes('___')) return [...x[1], x[2]].flatMap(a => fixes(phrase, a));
   const fill = a => norm(phrase.replace('___', () => a)).replace(/ '/g, "'"); // "I 'm" vira "I'm"
   return [...x[1].map(norm), ...x[1].map(fill), norm(x[2])];
 }
