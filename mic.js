@@ -15,18 +15,27 @@ window.AppMic = (() => {
     return (real.length ? real : all).map(d => ({id: d.deviceId, label: d.label, name: nice(d.label)}));
   }
 
+  const TAP = `registerProcessor('tap', class extends AudioWorkletProcessor {
+    constructor() { super(); this.b = new Float32Array(1024); this.n = 0; }
+    process(i) { const c = i[0][0]; if (c) for (const x of c) { this.b[this.n++] = x; if (this.n === 1024) { this.port.postMessage(this.b); this.b = new Float32Array(1024); this.n = 0; } } return true; }
+  });`;
   // Entrega blocos de som a 16 kHz para onBlock(bloco, volume) até onBlock devolver true ou alguém chamar stop().
   async function capture(id, ctx, onBlock) {
     const stream = await open(id);
-    const src = ctx.createMediaStreamSource(stream), node = ctx.createScriptProcessor(1024, 1, 1);
-    let end; const done = new Promise(r => { end = r; });
-    node.onaudioprocess = e => {
-      const b = new Float32Array(e.inputBuffer.getChannelData(0)); let s = 0; for (const x of b) s += x * x;
-      if (onBlock(b, Math.sqrt(s / b.length))) end();
-    };
+    let src, node; const worklet = !!ctx.audioWorklet;
+    let end, over = false; const done = new Promise(r => { end = r; });
+    const take = b => { if (over) return; let s = 0; for (const x of b) s += x * x; if (onBlock(b, Math.sqrt(s / b.length))) { over = true; end(); } };
+    try {
+      src = ctx.createMediaStreamSource(stream);
+      if (worklet) { // grava fora da tela principal: não perde som quando o celular está ocupado
+        const url = URL.createObjectURL(new Blob([TAP], {type: 'text/javascript'}));
+        await ctx.audioWorklet.addModule(url); URL.revokeObjectURL(url);
+        node = new AudioWorkletNode(ctx, 'tap'); node.port.onmessage = e => take(e.data);
+      } else { node = ctx.createScriptProcessor(1024, 1, 1); node.onaudioprocess = e => take(new Float32Array(e.inputBuffer.getChannelData(0))); }
+    } catch (e) { stopStream(stream); throw e; }
     stream.getTracks()[0].onended = () => end();
     src.connect(node); node.connect(ctx.destination);
-    return {stop: () => end(), done: done.then(() => { node.onaudioprocess = null; src.disconnect(); node.disconnect(); stopStream(stream); })};
+    return {stop: () => end(), done: done.then(() => { over = true; src.disconnect(); node.disconnect(); stopStream(stream); })};
   }
   const newCtx = () => { const c = new (window.AudioContext || window.webkitAudioContext)({sampleRate: 16000}); c.resume(); return c; };
   const heard = vols => { const s = [...vols].sort((a, b) => a - b), floor = s[Math.floor(s.length * .1)] || 0, top = s[Math.floor(s.length * .95)] || 0; return top > Math.max(.006, floor * 3) ? top : 0; };
@@ -42,23 +51,23 @@ window.AppMic = (() => {
 
   /* reconhecimento */
   let w = null, seq = 0; const jobs = {}; let onPct = null;
-  function call(audio) {
+  function call(audio, target) {
     if (!w) {
-      w = new Worker('voz/worker.js');
+      w = new Worker('voz-worker.js');
       w.onmessage = e => {
         const m = e.data; if (m.type === 'progress') { onPct && onPct(m.pct); return; }
-        const j = jobs[m.id]; delete jobs[m.id]; if (j) m.type === 'done' ? j[0](m.text) : j[1](new Error(m.error));
+        const j = jobs[m.id]; delete jobs[m.id]; if (j) m.type === 'done' ? j[0](m) : j[1](new Error(m.error));
       };
       w.onerror = () => { Object.keys(jobs).forEach(k => { jobs[k][1](new Error('worker')); delete jobs[k]; }); w.terminate(); w = null; };
     }
-    return new Promise((ok, no) => { const id = ++seq; jobs[id] = [ok, no]; w.postMessage({id, audio}); });
+    return new Promise((ok, no) => { const id = ++seq; jobs[id] = [ok, no]; w.postMessage({id, audio, target}); });
   }
   let loaded = false;
   async function prepare(pct) { onPct = pct || null; await call(null); loaded = true; }
 
   const RATE = 16000, BLK = 1024, sec = s => Math.round(s * RATE / BLK);
-  // Grava uma fala: começa quando há voz e termina depois de 1,3 s de silêncio (ou no stop).
-  function listen(want, cb) {
+  // Grava uma fala: começa quando há voz e termina depois de 1,8 s de silêncio (ou no stop).
+  function listen(want, target, cb) {
     const ctx = newCtx(); let cap = null, stopped = false;
     const blocks = [], vols = []; let first = -1, last = -1, live = false, any = false, wait = 0;
     (async () => {
@@ -75,7 +84,7 @@ window.AppMic = (() => {
           const recent = vols.slice(-sec(6)).sort((a, z) => a - z), floor = recent[Math.floor(recent.length * .1)];
           if (v > Math.max(.006, Math.min(floor * 3, .05))) { if (first < 0) first = vols.length - 1; last = vols.length - 1; }
           cb.level && cb.level(v);
-          return first < 0 ? vols.length > sec(8) : vols.length - last > sec(1.3) || vols.length > sec(15);
+          return first < 0 ? vols.length > sec(8) : vols.length - last > sec(1.8) || vols.length > sec(15);
         });
         if (stopped) cap.stop();
         await cap.done; cb.off();
@@ -83,18 +92,24 @@ window.AppMic = (() => {
         if (first < 0) return cb.end('', 'no-speech');
         cb.info('Entendendo…');
         // O modelo erra com silêncio sobrando: deixa só uma pequena margem e tenta de novo mais justo se vier vazio.
-        let text = '';
+        let text = '', scores = null, sum = -Infinity, clip = null;
         for (const m of [.3, .1]) {
           const part = blocks.slice(Math.max(0, first - sec(m)), last + 1 + sec(m)), a = new Float32Array(part.length * BLK);
           part.forEach((b, i) => a.set(b, i * BLK));
           let peak = 0; for (const x of a) peak = Math.max(peak, Math.abs(x)); for (let i = 0; i < a.length; i++) a[i] *= .9 / peak;
-          text = await call(a); if (text) break;
+          const r = await call(a, target); clip = clip || a; text = text || r.text;
+          const q = r.scores ? r.scores.reduce((x, y) => x + y, 0) : 0; if (r.scores && q > sum) { sum = q; scores = r.scores; }
+          if (r.text) break;
         }
-        cb.end(text, text ? '' : 'no-speech');
+        cb.end(text, text || scores ? '' : 'no-speech', scores, clip);
       } catch (e) { cb.off(); cb.end('', e instanceof DOMException ? code(e) : 'model'); }
       finally { ctx.close(); }
     })();
     return {stop: () => { stopped = true; cap && cap.stop(); }};
   }
-  return {supported, devices, test, listen, prepare, code};
+  function play(clip) {
+    const ctx = new AudioContext(), b = ctx.createBuffer(1, clip.length, RATE), s = ctx.createBufferSource();
+    b.copyToChannel(clip, 0); s.buffer = b; s.connect(ctx.destination); s.onended = () => ctx.close(); s.start();
+  }
+  return {play, supported, devices, test, listen, prepare, code};
 })();

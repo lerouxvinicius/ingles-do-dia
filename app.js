@@ -6,7 +6,7 @@ const dayKey = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2,
 const icon = (id, cls = 'ico') => `<svg class="${cls}"><use href="#i-${id}"/></svg>`;
 const days = n => n + (n === 1 ? ' dia' : ' dias');
 const L = window.LESSONS;
-const VERSION = 7; // mude junto com o cache em sw.js
+const VERSION = 8; // mude junto com o cache em sw.js
 const PASS = 6; // nota que conclui a lição e abre a próxima
 const KEY = 'ingles-do-dia-v1';
 const FOCUS_ICON = {'Gramática': 'book', 'Vocabulário': 'pen', 'Situação nos EUA': 'plane', 'Entrevista': 'brief', 'Conversa livre': 'ball', 'Revisão': 'loop'};
@@ -51,10 +51,10 @@ const MIC_ERR = {
 // Com um microfone escolhido em S.mic, quem ouve é o app; sem escolha, é o reconhecimento do celular.
 const canSpeak = () => !!(SR || S.mic);
 let busy = false;
-function listen(onText, onState, onInfo) {
+function listen(onText, onState, onInfo, target) {
   if (S.mic) {
     busy = true; onState(true);
-    return AppMic.listen(S.mic, {info: onInfo, off: () => onState(false), end: (text, err) => { busy = false; onState(false); onText(text, '', true, err ? MIC_ERR[err] : ''); }});
+    return AppMic.listen(S.mic, target, {info: onInfo, off: () => onState(false), end: (text, err, scores, clip) => { busy = false; onState(false); onText(text, '', true, err ? MIC_ERR[err] : '', scores, clip); }});
   }
   const r = new SR(); r.lang = 'en-US'; r.interimResults = true;
   let final = '', err = '', over = false;
@@ -76,7 +76,8 @@ function listen(onText, onState, onInfo) {
 /* ---------- comparação ---------- */
 const NUM = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
 const words = s => norm(s).split(' ').map(x => /^\d+$/.test(x) && NUM[x] || x);
-function diff(target, said) {
+const FIT = -4.5; // limite medido com vozes de sotaque brasileiro: acima disso, o som combina com a palavra
+function diff(target, said, scores) {
   const t = words(target);
   // "7" vale por "seven", e "over time" vale por "overtime" quando é assim que a frase escreve.
   const s = words(said).flatMap((x, k, all) => t.includes(x + all[k + 1]) ? [x + all[k + 1]] : k && t.includes(all[k - 1] + x) ? [] : [x]);
@@ -85,6 +86,8 @@ function diff(target, said) {
     m[i][j] = t[i] === s[j] ? 1 + m[i + 1][j + 1] : Math.max(m[i + 1][j], m[i][j + 1]);
   const hit = new Set(); let i = 0, j = 0;
   while (i < t.length && j < s.length) { if (t[i] === s[j]) { hit.add(i); i++; j++; } else if (m[i + 1][j] >= m[i][j + 1]) i++; else j++; }
+  // Vale a palavra entendida no texto livre ou a que combina com o som. Se a frase como um todo não combina, só vale o texto.
+  if (scores) { const all = new Set(hit); t.forEach((_, k) => { if (scores[k] > FIT) all.add(k); }); if (all.size >= .6 * t.length) all.forEach(k => hit.add(k)); }
   return {html: t.map((w, k) => `<span class="${hit.has(k) ? 'w-ok' : 'w-no'}">${esc(w)}</span>`).join(' '), pct: Math.round(100 * hit.size / t.length)};
 }
 
@@ -190,16 +193,17 @@ $('#mic').onclick = () => {
   if (busy || testing) return;
   synth && synth.cancel();
   const target = lesson.repeat[si], idx = si, scores = shadowScores;
-  rec = listen((fin, inter, done, err) => {
+  rec = listen((fin, inter, done, err, fit, clip) => {
     if (err) { $('#micst').textContent = err; if (AppMic.supported) $('#sres').innerHTML = '<button class="sm" data-mictest style="margin-top:10px">Testar meus microfones</button>'; return; }
     if (!done) { $('#micst').textContent = (fin + ' ' + inter).trim() || 'Ouvindo…'; return; }
-    if (!fin) { $('#micst').textContent = 'Não ouvi nada. Toque e fale de novo.'; return; }
-    const d = diff(target, fin); scores[idx] = Math.max(scores[idx] || 0, d.pct); S.spoken++; save();
+    if (!fin && !fit) { $('#micst').textContent = 'Não ouvi nada. Toque e fale de novo.'; return; }
+    const d = diff(target, fin, fit); scores[idx] = Math.max(scores[idx] || 0, d.pct); S.spoken++; save();
     $('#micst').textContent = 'Toque e fale';
     if (scores !== shadowScores || idx !== si) return; // já mudou de frase ou de lição
     const k = d.pct >= 85 ? ['good', 'Ótima pronúncia!'] : d.pct >= 60 ? ['mid', 'Quase lá. Repita as palavras em vermelho.'] : ['bad', 'Ouça a frase de novo e tente mais uma vez.'];
-    $('#sres').innerHTML = `<div class="result ${k[0]}">${icon(k[0] === 'good' ? 'check' : 'loop')}<div><b>${k[1]}</b> <span class="mut">${d.pct}%</span><div style="margin-top:4px">${d.html}</div></div></div>`;
-  }, on => { $('#sayc').classList.toggle('listening', on); if (on) $('#micst').textContent = 'Ouvindo…'; }, info => { $('#micst').textContent = info; });
+    $('#sres').innerHTML = `<div class="result ${k[0]}">${icon(k[0] === 'good' ? 'check' : 'loop')}<div><b>${k[1]}</b> <span class="mut">${d.pct}%</span><div style="margin-top:4px">${d.html}</div>${clip ? `${d.pct < 85 && fin ? `<div class="mut" style="margin-top:6px">O app entendeu: ${esc(fin)}</div>` : ''}<button class="sm" id="mine" style="margin-top:10px">Ouvir minha voz</button>` : ''}</div></div>`;
+    if (clip) $('#mine').onclick = () => { synth && synth.cancel(); AppMic.play(clip); };
+  }, on => { $('#sayc').classList.toggle('listening', on); if (on) $('#micst').textContent = 'Ouvindo…'; }, info => { $('#micst').textContent = info; }, target);
 };
 
 let pIdx = 0;
@@ -254,7 +258,8 @@ async function testMics() {
       catch (e) { d.vol = 0; d.res = 'Não ligou'; }
       drawMic();
     }
-    const best = [...mics].sort((a, b) => b.vol - a.vol)[0];
+    // O som do fone Bluetooth chega mais pobre: só ganha se for bem mais forte que o do celular.
+    const w = d => d.vol * (/bluetooth/i.test(d.label) ? .4 : 1), best = [...mics].sort((a, b) => w(b) - w(a))[0];
     if (best && best.vol) useMic(best); else $('#mst').textContent = 'Nenhum microfone ouviu você. Confira se o fone está conectado, se a permissão está liberada e teste de novo falando mais alto.';
   } catch (e) { $('#mst').textContent = MIC_ERR[AppMic.code(e)]; }
   testing = false; $('#mtest').disabled = false;
