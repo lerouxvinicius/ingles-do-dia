@@ -6,6 +6,7 @@ const dayKey = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2,
 const icon = (id, cls = 'ico') => `<svg class="${cls}"><use href="#i-${id}"/></svg>`;
 const days = n => n + (n === 1 ? ' dia' : ' dias');
 const L = window.LESSONS;
+const VERSION = 6; // mude junto com o cache em sw.js
 const PASS = 6; // nota que conclui a lição e abre a próxima
 const KEY = 'ingles-do-dia-v1';
 const FOCUS_ICON = {'Gramática': 'book', 'Vocabulário': 'pen', 'Situação nos EUA': 'plane', 'Entrevista': 'brief', 'Conversa livre': 'ball', 'Revisão': 'loop'};
@@ -314,5 +315,19 @@ addEventListener('beforeinstallprompt', e => {
   b.onclick = async () => { deferred.prompt(); await deferred.userChoice; b.remove(); };
   $('#msg').append(b);
 });
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+$('#ver').textContent = 'Versão ' + VERSION + '.';
+if ('serviceWorker' in navigator) {
+  const sw = navigator.serviceWorker, had = !!sw.controller;
+  // Procura versão nova ao abrir e sempre que o app volta para a tela.
+  sw.register('sw.js').then(r => document.addEventListener('visibilitychange', () => { if (!document.hidden) r.update().catch(() => {}); })).catch(() => {});
+  sw.addEventListener('controllerchange', () => {
+    if (!had) return; // primeira instalação
+    const started = Object.keys(shadowScores).length || [...document.querySelectorAll('input,textarea')].some(x => x.value.trim());
+    if (!started) { location.reload(); return; }
+    if ($('#upd')) return;
+    const b = document.createElement('button'); b.id = 'upd'; b.className = 'cta'; b.textContent = 'Versão nova disponível. Tocar para atualizar';
+    b.style.cssText = 'position:fixed;left:12px;right:12px;width:auto;margin:0;z-index:6;bottom:calc(84px + env(safe-area-inset-bottom))';
+    b.onclick = () => location.reload(); document.body.append(b);
+  });
+}
 }

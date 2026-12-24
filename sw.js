@@ -1,9 +1,19 @@
-const C = 'ingles-v5';
+const C = 'ingles-v6';
 const FILES = ['./', 'index.html', 'app.js', 'lessons.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
-self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(FILES))); self.skipWaiting(); });
-self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== C).map(x => caches.delete(x))))); self.clients.claim(); });
-// Rede primeiro (para receber lições novas); cache quando estiver offline.
+// Versões que ainda não sabiam se atualizar sozinhas: a página aberta é recarregada uma vez.
+const OLD = ['ingles-v1', 'ingles-v2', 'ingles-v3', 'ingles-v4', 'ingles-v5'];
+self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(FILES.map(f => new Request(f, {cache: 'reload'}))))); self.skipWaiting(); });
+self.addEventListener('activate', e => {
+  e.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter(x => x !== C).map(x => caches.delete(x)));
+    await self.clients.claim();
+    if (keys.some(k => OLD.includes(k))) for (const w of await self.clients.matchAll({type: 'window'})) w.navigate(w.url).catch(() => {}); // sem await: a página espera a ativação terminar
+  })());
+});
+// Rede primeiro, sempre conferindo se o arquivo mudou no servidor; cache quando estiver offline.
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
-  e.respondWith(fetch(e.request).then(r => { const copy = r.clone(); caches.open(C).then(c => c.put(e.request, copy)); return r; }).catch(() => caches.match(e.request)));
+  const own = new URL(e.request.url).origin === self.location.origin;
+  e.respondWith((own ? fetch(e.request, {cache: 'no-cache'}) : fetch(e.request)).then(r => { const copy = r.clone(); caches.open(C).then(c => c.put(e.request, copy)); return r; }).catch(() => caches.match(e.request)));
 });
