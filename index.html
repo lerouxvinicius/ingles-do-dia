@@ -141,6 +141,13 @@ details.panel summary{cursor:pointer;font-weight:500}
 .b.t{background:var(--card2);align-self:flex-start;border-bottom-left-radius:6px}
 .b.u{background:var(--violet2);align-self:flex-end;border-bottom-right-radius:6px}
 .model{align-self:flex-end;max-width:86%;border-radius:16px;padding:12px 14px;background:rgba(94,230,176,.1);border:1.5px solid rgba(94,230,176,.4);font-size:15px}
+.fix{align-self:stretch;background:var(--card2);border-radius:16px;padding:14px;font-size:15px}
+.fix .ok2{color:var(--mint);font-weight:600}
+.fix .chg{border-top:1px solid var(--line);padding:10px 0;margin-top:8px}
+.fix .chg s{color:var(--rose)}
+.fix .chg b{color:var(--mint)}
+.fix .row{margin-top:10px}
+.fix .how{background:var(--card)}
 .compose{display:flex;gap:8px;align-items:flex-end}
 .compose textarea{resize:none;border-radius:22px}
 .compose button{flex:none;width:48px;height:48px;padding:0;border-radius:50%;display:grid;place-items:center}
@@ -259,7 +266,7 @@ details.panel summary{cursor:pointer;font-weight:500}
   </div>
   <div class="panel">
     <h3>Responda</h3>
-    <p class="mut">Responda falando. Depois compare com a resposta modelo.</p>
+    <p class="mut">Responda falando ou digitando. O app corrige sua frase e sua pronúncia.</p>
     <div class="chat" id="chat"></div>
     <div class="compose">
       <textarea id="say" rows="1" placeholder="Fale ou digite"></textarea>
@@ -329,6 +336,7 @@ details.panel summary{cursor:pointer;font-weight:500}
 <script src="lessons.js"></script>
 <script src="mic.js"></script>
 <script src="pron.js"></script>
+<script src="correct.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

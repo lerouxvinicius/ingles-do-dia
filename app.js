@@ -6,7 +6,7 @@ const dayKey = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2,
 const icon = (id, cls = 'ico') => `<svg class="${cls}"><use href="#i-${id}"/></svg>`;
 const days = n => n + (n === 1 ? ' dia' : ' dias');
 const L = window.LESSONS;
-const VERSION = 11; // mude junto com o cache em sw.js
+const VERSION = 12; // mude junto com o cache em sw.js
 const PASS = 6; // nota que conclui a lição e abre a próxima
 const KEY = 'ingles-do-dia-v1';
 const FOCUS_ICON = {'Gramática': 'book', 'Vocabulário': 'pen', 'Situação nos EUA': 'plane', 'Entrevista': 'brief', 'Conversa livre': 'ball', 'Revisão': 'loop'};
@@ -226,14 +226,54 @@ $('#mic').onclick = () => {
 let pIdx = 0;
 function bubble(cls, text) { const d = document.createElement('div'); d.className = 'b ' + cls; d.textContent = text; $('#chat').append(d); }
 function ask() { const p = lesson.prompts[pIdx]; if (!p) { bubble('t', 'Great job! That was the last question for today.'); return; } bubble('t', p[0]); }
-function drawSpeak() { si = 0; drawLine(); $('#chat').innerHTML = ''; pIdx = 0; ask(); }
-$('#send').onclick = () => {
-  const t = $('#say').value.trim(), p = lesson.prompts[pIdx]; if (!t || !p) return;
+function drawSpeak() { si = 0; drawLine(); $('#chat').innerHTML = ''; pIdx = 0; spoken = null; ask(); }
+// Botões de ouvir e gravar uma frase dentro da conversa. A gravação é avaliada como nas frases de cima.
+function practice(box, text) {
+  const row = document.createElement('div'); row.className = 'row';
+  row.innerHTML = `<button class="sm" data-a="hear">Ouvir</button>${canSpeak() ? '<button class="sm" data-a="rec">Gravar esta frase</button>' : ''}`;
+  const out = document.createElement('div'); box.append(row, out);
+  row.onclick = e => {
+    const k = e.target.dataset.a, b = e.target; if (k === 'hear') { speak(text); return; }
+    if (k !== 'rec') return;
+    if (b.classList.contains('on')) { rec && rec.stop(); return; }
+    if (busy || testing) return;
+    synth && synth.cancel(); out.innerHTML = '<p class="mut"></p>'; const st = out.firstChild;
+    rec = listen((fin, inter, done, err, fit, clip) => {
+      if (err || (done && !fin && !fit)) { st.textContent = err || MIC_ERR['no-speech']; return; }
+      if (!done) return;
+      const d = diff(text, fin, fit); S.spoken++; save();
+      out.innerHTML = `<div class="result ${d.pct >= 85 ? 'good' : d.pct >= 60 ? 'mid' : 'bad'}"><div><b>${d.pct >= 85 ? 'Muito bem!' : d.pct >= 60 ? 'Dá para entender!' : 'Vamos treinar.'}</b> <span class="mut">${d.pct}%</span><div>${d.html}</div></div></div>${howTo(d.missed.slice(0, 5))}`;
+    }, on => { b.classList.toggle('on', on); b.textContent = on ? 'Parar' : 'Gravar esta frase'; if (on) st.textContent = 'Ouvindo…'; }, info => { st.textContent = info; }, text);
+  };
+}
+let spoken = null; // última resposta ditada: {clip, raw}
+async function correct(t, voice) {
+  const box = document.createElement('div'); box.className = 'fix'; box.innerHTML = '<span class="mut">Corrigindo… Na primeira vez demora mais, porque baixa o corretor (20 MB).</span>'; $('#chat').append(box);
+  let r, scores = null;
+  try { r = await Correct.run(t, !voice); } catch (e) { box.innerHTML = '<span class="mut">Não consegui corrigir agora. Compare com a resposta modelo.</span>'; return; }
+  if (voice) scores = await AppMic.score(voice.clip, t).catch(() => null);
+  box.innerHTML = (r.found.length
+    ? `<b>Sua resposta corrigida</b><div style="margin-top:6px">${esc(r.text)}</div>${r.found.map(f => `<div class="chg"><s>${esc(f.from)}</s> → <b>${esc(f.to)}</b><div class="mut">${esc(f.why)}</div></div>`).join('')}`
+    : '<span class="ok2">Não encontrei erros de gramática.</span>')
+    + (r.short ? '<div class="mut" style="margin-top:6px">Tente responder com uma frase completa, como na resposta modelo.</div>' : '')
+    + (r.full ? '' : '<div class="mut" style="margin-top:6px">O corretor completo não carregou. Conferi só os erros mais comuns.</div>');
+  if (scores) {
+    const d = diff(t, voice.raw, scores), p = document.createElement('div'); p.style.marginTop = '12px';
+    p.innerHTML = d.missed.length ? `<b>Sua pronúncia</b><div>${d.html}</div>${howTo(d.missed.slice(0, 5))}` : '<span class="ok2">Pronúncia clara em todas as palavras.</span>';
+    box.append(p);
+  }
+  if (r.found.length) { const p = document.createElement('div'); p.innerHTML = '<div class="mut" style="margin-top:12px">Agora diga a versão corrigida:</div>'; box.append(p); practice(p, r.text); }
+}
+$('#send').onclick = async () => {
+  const t = $('#say').value.trim(), p = lesson.prompts[pIdx], chat = lesson; if (!t || !p || busy || $('#send').disabled) return;
+  const voice = spoken; spoken = null; $('#send').disabled = true;
   bubble('u', t); $('#say').value = ''; $('#rst').textContent = ''; grow();
+  try { await correct(t, voice); } finally { $('#send').disabled = false; }
+  if (lesson !== chat) return;
   const m = document.createElement('div'); m.className = 'model';
-  m.innerHTML = `<div class="row" style="justify-content:space-between;flex-wrap:nowrap"><b>Resposta modelo</b><button class="say" aria-label="Ouvir">${icon('vol')}</button></div><div class="tx"></div><div class="mut" style="margin-top:4px">O que ela diz que a sua não disse? Repita em voz alta.</div>`;
-  m.querySelector('.tx').textContent = p[1]; m.querySelector('button').onclick = () => speak(p[1]);
-  $('#chat').append(m); pIdx++; setTimeout(ask, 350);
+  m.innerHTML = '<b>Resposta modelo</b><div class="tx"></div><div class="mut" style="margin-top:4px">O que ela diz que a sua não disse?</div>';
+  m.querySelector('.tx').textContent = p[1]; practice(m, p[1]);
+  $('#chat').append(m); pIdx++; setTimeout(() => { if (lesson === chat) ask(); }, 350);
 };
 $('#chat').addEventListener('click', e => { const b = e.target.closest('.b.t'); if (b) speak(b.textContent); });
 const grow = () => { const t = $('#say'); t.style.height = 'auto'; t.style.height = Math.min(180, t.scrollHeight + 3) + 'px'; };
@@ -245,8 +285,9 @@ $('#rmic').onclick = () => {
   synth && synth.cancel();
   const base = $('#say').value;
   rec = listen((fin, inter, done, err, fit, clip) => {
-    $('#rst').textContent = err || (!done ? 'Ouvindo…' : clip ? 'Confira o texto e corrija se o app errou alguma palavra. Depois toque em enviar. ' : '');
+    $('#rst').textContent = err || (!done ? 'Ouvindo…' : clip ? 'O texto é o que você disse? Se o app entendeu outra coisa, arrume. Se o erro foi seu, deixe: ele corrige ao enviar. ' : '');
     if (done && clip) { const b = document.createElement('button'); b.className = 'sm'; b.textContent = 'Ouvir minha voz'; b.style.cssText = 'display:block;margin-top:8px'; b.onclick = () => { synth && synth.cancel(); AppMic.play(clip); }; $('#rst').append(b); }
+    if (done) spoken = clip && fin && !base.trim() ? {clip, raw: fin} : null;
     if (!err) { $('#say').value = (base ? base + ' ' : '') + (fin + ' ' + inter).trim(); grow(); }
   }, on => { $('#rmic').classList.toggle('on', on); $('#rst').textContent = on ? 'Ouvindo…' : ''; }, info => { $('#rst').textContent = info; });
 };

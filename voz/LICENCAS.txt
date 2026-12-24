@@ -1,4 +1,4 @@
-Arquivos de terceiros, todos com licença MIT:
+Arquivos de terceiros:
 - encoder_model.onnx, decoder_model_merged.onnx: @moonshine-ai/moonshine-js 0.1.29 (modelo Moonshine tiny, inglês)
 - ort*: onnxruntime-web 1.22.0
 - llama-tokenizer.js: llama-tokenizer-js 1.2.2
@@ -41,3 +41,6 @@ Permission is hereby granted, free of charge, to any person obtaining a copy of 
 The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 
 THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+=== voz/gram ===
+harper.js 3.2.0 (corretor de gramática em inglês, Automattic), licença Apache-2.0: ver voz/gram/LICENSE.txt

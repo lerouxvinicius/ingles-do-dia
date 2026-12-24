@@ -119,5 +119,7 @@ window.AppMic = (() => {
     const ctx = new AudioContext(), b = ctx.createBuffer(1, clip.length, RATE), s = ctx.createBufferSource();
     b.copyToChannel(clip, 0); s.buffer = b; s.connect(ctx.destination); s.onended = () => ctx.close(); s.start();
   }
-  return {play, supported, devices, test, listen, prepare, code};
+  // Nota de cada palavra de um texto em relação a um som já gravado.
+  const score = async (clip, text) => { if (!loaded) await prepare(); return (await call(clip.slice(), text)).scores; };
+  return {score, play, supported, devices, test, listen, prepare, code};
 })();
