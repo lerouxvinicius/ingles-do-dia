@@ -6,7 +6,7 @@ const dayKey = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2,
 const icon = (id, cls = 'ico') => `<svg class="${cls}"><use href="#i-${id}"/></svg>`;
 const days = n => n + (n === 1 ? ' dia' : ' dias');
 const L = window.LESSONS;
-const VERSION = 8; // mude junto com o cache em sw.js
+const VERSION = 9; // mude junto com o cache em sw.js
 const PASS = 6; // nota que conclui a lição e abre a próxima
 const KEY = 'ingles-do-dia-v1';
 const FOCUS_ICON = {'Gramática': 'book', 'Vocabulário': 'pen', 'Situação nos EUA': 'plane', 'Entrevista': 'brief', 'Conversa livre': 'ball', 'Revisão': 'loop'};
@@ -28,7 +28,7 @@ function speak(text, i = 0, queue = false, hooks = {}) {
   if (!synth) return;
   if (!queue) synth.cancel();
   const u = new SpeechSynthesisUtterance(text);
-  u.lang = 'en-US'; u.rate = rate; const v = pick(i); if (v) u.voice = v;
+  u.lang = 'en-US'; u.rate = hooks.rate || rate; const v = pick(i); if (v) u.voice = v;
   if (hooks.start) u.onstart = hooks.start; if (hooks.end) u.onend = hooks.end;
   synth.speak(u);
 }
@@ -88,7 +88,15 @@ function diff(target, said, scores) {
   while (i < t.length && j < s.length) { if (t[i] === s[j]) { hit.add(i); i++; j++; } else if (m[i + 1][j] >= m[i][j + 1]) i++; else j++; }
   // Vale a palavra entendida no texto livre ou a que combina com o som. Se a frase como um todo não combina, só vale o texto.
   if (scores) { const all = new Set(hit); t.forEach((_, k) => { if (scores[k] > FIT) all.add(k); }); if (all.size >= .6 * t.length) all.forEach(k => hit.add(k)); }
-  return {html: t.map((w, k) => `<span class="${hit.has(k) ? 'w-ok' : 'w-no'}">${esc(w)}</span>`).join(' '), pct: Math.round(100 * hit.size / t.length)};
+  return {html: t.map((w, k) => `<span class="${hit.has(k) ? 'w-ok' : 'w-no'}">${esc(w)}</span>`).join(' '), missed: [...new Set(t.filter((_, k) => !hit.has(k)))], pct: Math.round(100 * hit.size / t.length)};
+}
+// Guia das palavras que não saíram: como dizer, com sons do português, uma dica e o áudio devagar.
+function howTo(list) {
+  if (!list.length) return '';
+  return `<div class="how"><b>Como dizer</b><div class="mut">Leia como em português. MAIÚSCULAS são a sílaba forte.</div>${list.map(w => {
+    const p = PRON[w], tip = pronTip(w), show = /^(i|i'm|i'd|us|api|sql|s3|dbt)$/.test(w) ? w.toUpperCase().replace("'M", "'m").replace("'D", "'d") : w;
+    return `<div class="w"><button class="say" data-word="${esc(show)}" aria-label="Ouvir ${esc(show)} devagar">${icon('vol')}</button><div><b>${esc(show)}</b>${p ? ` <span class="pr">${esc(p)}</span>` : ''}${tip ? `<div class="mut">${esc(tip)}</div>` : ''}</div></div>`;
+  }).join('')}</div>`;
 }
 
 /* ---------- navegação ---------- */
@@ -105,6 +113,7 @@ function go(h) {
 document.addEventListener('click', e => {
   const g = e.target.closest('[data-go]'); if (g) go(g.dataset.go);
   const h = e.target.closest('[data-hear]'); if (h) speak(h.dataset.hear);
+  const w = e.target.closest('[data-word]'); if (w) speak(w.dataset.word, 0, false, {rate: .7});
 });
 addEventListener('hashchange', () => go(location.hash.slice(1)));
 
@@ -200,8 +209,8 @@ $('#mic').onclick = () => {
     const d = diff(target, fin, fit); scores[idx] = Math.max(scores[idx] || 0, d.pct); S.spoken++; save();
     $('#micst').textContent = 'Toque e fale';
     if (scores !== shadowScores || idx !== si) return; // já mudou de frase ou de lição
-    const k = d.pct >= 85 ? ['good', 'Ótima pronúncia!'] : d.pct >= 60 ? ['mid', 'Quase lá. Repita as palavras em vermelho.'] : ['bad', 'Ouça a frase de novo e tente mais uma vez.'];
-    $('#sres').innerHTML = `<div class="result ${k[0]}">${icon(k[0] === 'good' ? 'check' : 'loop')}<div><b>${k[1]}</b> <span class="mut">${d.pct}%</span><div style="margin-top:4px">${d.html}</div>${clip ? `${d.pct < 85 && fin ? `<div class="mut" style="margin-top:6px">O app entendeu: ${esc(fin)}</div>` : ''}<button class="sm" id="mine" style="margin-top:10px">Ouvir minha voz</button>` : ''}</div></div>`;
+    const k = d.pct >= 85 ? ['good', 'Ótima pronúncia!'] : d.pct >= 60 ? ['mid', 'Dá para entender! Treine as palavras em vermelho.'] : ['bad', 'Vamos treinar as palavras em vermelho.'];
+    $('#sres').innerHTML = `<div class="result ${k[0]}">${icon(k[0] === 'good' ? 'check' : 'loop')}<div><b>${k[1]}</b> <span class="mut">${d.pct}%</span><div style="margin-top:4px">${d.html}</div>${clip ? `${d.pct < 85 && fin ? `<div class="mut" style="margin-top:6px">O app entendeu: ${esc(fin)}</div>` : ''}<button class="sm" id="mine" style="margin-top:10px">Ouvir minha voz</button>` : ''}</div></div>${howTo(d.missed)}`;
     if (clip) $('#mine').onclick = () => { synth && synth.cancel(); AppMic.play(clip); };
   }, on => { $('#sayc').classList.toggle('listening', on); if (on) $('#micst').textContent = 'Ouvindo…'; }, info => { $('#micst').textContent = info; }, target);
 };
