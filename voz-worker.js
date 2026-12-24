@@ -48,7 +48,8 @@ async function match(target, hidden, tok, dec) {
   return out;
 }
 
-async function transcribe(audio, target) {
+// force: o modelo às vezes desiste logo no começo; com force ele é obrigado a escrever alguma coisa.
+async function transcribe(audio, target, force) {
   const {tok, enc, dec} = await prepare();
   const hidden = (await enc.run({input_values: new ort.Tensor('float32', audio, [1, audio.length])})).last_hidden_state;
   const scores = target ? await match(target, hidden, tok, dec) : null, past = emptyPast();
@@ -56,7 +57,7 @@ async function transcribe(audio, target) {
   const max = Math.ceil(audio.length / 16000 * 6.5);
   for (let i = 0; i < max; i++) {
     const r = await dec.run({input_ids: new ort.Tensor('int64', BigInt64Array.from([BigInt(next)]), [1, 1]), encoder_hidden_states: hidden, use_cache_branch: new ort.Tensor('bool', [i > 0]), ...past});
-    const lg = r.logits.data; next = 0;
+    const lg = r.logits.data; next = 0; if (force && i < 2) lg[END] = -Infinity;
     for (let k = 1; k < lg.length; k++) if (lg[k] > lg[next]) next = k;
     if (next === END) break;
     out.push(next);
@@ -65,7 +66,7 @@ async function transcribe(audio, target) {
   return {text: tok.decode([START, ...out]).trim(), scores};
 }
 onmessage = async e => {
-  const {id, audio, target} = e.data;
-  try { postMessage({type: 'done', id, ...(audio ? await transcribe(audio, target) : (await prepare(), {}))}); }
+  const {id, audio, target, force} = e.data;
+  try { postMessage({type: 'done', id, ...(audio ? await transcribe(audio, target, force) : (await prepare(), {}))}); }
   catch (err) { postMessage({type: 'fail', id, error: String(err && err.message || err)}); }
 };

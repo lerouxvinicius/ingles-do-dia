@@ -1,4 +1,4 @@
-const C = 'ingles-v10';
+const C = 'ingles-v11';
 const VOZ = 'ingles-voz-1'; // reconhecimento de voz (40 MB): baixado só quando usado e mantido entre versões. Se mudar algo em voz/, mude este nome
 const FILES = ['./', 'index.html', 'app.js', 'lessons.js', 'mic.js', 'pron.js', 'voz-worker.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 // Versões que ainda não sabiam se atualizar sozinhas: a página aberta é recarregada uma vez.

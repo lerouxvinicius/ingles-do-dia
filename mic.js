@@ -18,7 +18,7 @@ window.AppMic = (() => {
 
   /* reconhecimento */
   let w = null, seq = 0; const jobs = {}; let onPct = null;
-  function call(audio, target) {
+  function call(audio, target, force) {
     if (!w) {
       w = new Worker('voz-worker.js');
       w.onmessage = e => {
@@ -27,7 +27,7 @@ window.AppMic = (() => {
       };
       w.onerror = () => { Object.keys(jobs).forEach(k => { jobs[k][1](new Error('worker')); delete jobs[k]; }); w.terminate(); w = null; };
     }
-    return new Promise((ok, no) => { const id = ++seq; jobs[id] = [ok, no]; w.postMessage({id, audio, target}); });
+    return new Promise((ok, no) => { const id = ++seq; jobs[id] = [ok, no]; w.postMessage({id, audio, target, force}); });
   }
   let loaded = false;
   async function prepare(pct) { onPct = pct || null; await call(null); loaded = true; }
@@ -35,7 +35,8 @@ window.AppMic = (() => {
   const RATE = 16000, STEP = 50;
   const pctl = (list, p) => { const s = [...list].sort((a, b) => a - b); return s[Math.floor((s.length - 1) * p)] || 0; };
   const rms = b => { let s = 0; for (const x of b) s += x * x; return Math.sqrt(s / b.length); };
-  const gate = vols => Math.max(.004, Math.min(pctl(vols, .1) * 3, .05)); // acima disso é voz
+  const gate = vols => Math.max(.003, Math.min(pctl(vols, .1) * 2.5, pctl(vols, .95) * .5, .05)); // acima disso é voz
+  const varies = vols => pctl(vols, .95) > Math.max(.003, pctl(vols, .1) * 1.8); // não é só ruído constante
 
   // Quem grava é o MediaRecorder, direto do microfone. O AudioContext só mede o volume, então um engasgo do celular não corta a gravação.
   async function record(id, raw, watch) {
@@ -66,7 +67,7 @@ window.AppMic = (() => {
   // Trecho com voz, com uma margem em segundos, no volume que o modelo espera.
   function trim(x, margin) {
     const N = 320, vols = []; for (let i = 0; i + N <= x.length; i += N) vols.push(rms(x.subarray(i, i + N)));
-    const g = gate(vols), a = vols.findIndex(v => v > g); if (a < 0) return null;
+    const g = gate(vols), a = vols.findIndex(v => v > g); if (a < 0 || !varies(vols)) return null;
     const z = vols.findLastIndex(v => v > g), m = margin * RATE, out = x.slice(Math.max(0, a * N - m), Math.min(x.length, (z + 1) * N + m));
     const top = pctl(out.map(Math.abs), .999) || 1; for (let i = 0; i < out.length; i++) out[i] = Math.max(-1, Math.min(1, out[i] * .85 / top));
     return out;
@@ -83,27 +84,28 @@ window.AppMic = (() => {
         const list = await devices(false), dev = list.find(d => d.id === want.id) || list.find(d => d.label && d.label === want.label);
         if (!dev && list.some(d => d.label)) return cb.end('', 'mic-gone');
         const vols = []; let first = -1, last = -1, live = false, any = false, wait = 0;
+        const calm = target ? 1800 : 3000, most = target ? 15000 : 30000; // resposta livre: mais tempo para pensar
         const data = await record(dev ? dev.id : want.id, want.raw, (v, stop) => {
           halt = stop; if (stopped) return true;
           any = any || v > 0;
           if (!live) { if (!any && ++wait < 1500 / STEP) return false; live = true; cb.info(cb.say || 'Ouvindo… Fale agora.'); } // o fone demora a ligar
           vols.push(v); cb.level && cb.level(v);
-          if (v > gate(vols.slice(-6000 / STEP))) { if (first < 0) first = vols.length; last = vols.length; }
-          return first < 0 ? vols.length > (cb.patience || 8000) / STEP : vols.length - last > 1800 / STEP || vols.length > 15000 / STEP;
+          const near = vols.slice(-6000 / STEP);
+          if (varies(near) && v > gate(near)) { if (first < 0) first = vols.length; last = vols.length; }
+          return first < 0 ? vols.length > (cb.patience || (target ? 8000 : 15000)) / STEP : vols.length - last > calm / STEP || vols.length > most / STEP;
         });
         cb.off();
         if (!any) return cb.end('', stopped ? '' : 'mic-silent');
-        if (first < 0) return cb.end('', 'no-speech');
         cb.info('Entendendo…');
         // O modelo erra com silêncio sobrando: deixa só uma pequena margem e tenta de novo mais justo se vier vazio.
         const x = await decode(data); let text = '', scores = null, sum = -Infinity, clip = null;
-        for (const m of [.3, .1]) {
+        for (const [m, force] of target ? [[.3], [.1]] : [[.3], [.1], [.3, true]]) {
           const a = trim(x, m); if (!a) break;
-          const r = await call(a, target); clip = clip || a; text = text || r.text;
+          const r = await call(a, target, force); clip = clip || a; text = text || r.text;
           const q = r.scores ? r.scores.reduce((p, y) => p + y, 0) : 0; if (r.scores && q > sum) { sum = q; scores = r.scores; }
           if (r.text) break;
         }
-        cb.end(text, text || scores ? '' : 'no-speech', scores, clip);
+        cb.end(text, text || scores ? '' : clip ? 'no-words' : 'no-speech', scores, clip);
       } catch (e) { cb.off(); cb.end('', e instanceof DOMException ? code(e) : 'model'); }
     })();
     return {stop: () => { stopped = true; halt && halt(); }};

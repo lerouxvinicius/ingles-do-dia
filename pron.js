@@ -33,15 +33,17 @@ window.pronTip = w => {
   if (/^(the|that|that's|then|they|this)$/.test(w)) return 'TH com voz: ponta da língua entre os dentes, quase um "d".';
   if (/th|^s3$/.test(w)) return 'TH: ponta da língua entre os dentes e sopre. Não é "f" nem "t".';
   if (w === 'our' || w.startsWith('hour')) return w === 'our' ? 'Na fala rápida, soa quase "ar".' : 'O "h" não se diz.';
-  if (/^(checked|worked|reduced)$/.test(w)) return 'Uma sílaba a menos do que parece: o "-ed" soa só "t".';
-  if (/^(applied|failed)$/.test(w)) return 'O "-ed" soa só "d", sem criar outra sílaba.';
+  if (/^(checked|worked|reduced)$/.test(w)) return 'Diga o "-ed" como um "t" curto no final. Não crie uma sílaba nova nem ponha "i" depois.';
+  if (w === 'failed') return 'Sim, diga o "d" no final: uma sílaba só, "feild". Curto, sem "i" depois (não é "fêilidi"). Em "failed jobs", ele quase se junta ao "dj" de "jobs".';
+  if (w === 'applied') return 'Sim, diga o "d" no final, curto e sem "i" depois: a-PLÁID.';
+  if (w === 'migrated') return 'Aqui o "-ed" vira a sílaba "id", porque o verbo termina em "t". O "d" final é curto.';
   if (/^(data|water|better)$/.test(w)) return 'O "t" vira um "r" rápido, como em "caro".';
   if (/^h/.test(w) || w === 'who') return 'O "h" é só um sopro leve, um "r" de "rato" bem fraco.';
   if (/^(sp|st|sc)/.test(w)) return 'Comece direto no "s", sem dizer "is" antes.';
   if (/^r/.test(w)) return 'R americano: enrole a língua para trás sem tocar no céu da boca. Não é o "r" de "rato".';
   if (/ing$/.test(w)) return 'O "g" final quase não se ouve: termine pelo nariz, como em "sim".';
-  if (/(tch|ch|ge)$/.test(w)) return 'Termine seco, sem um "i" no fim.';
-  if (/[a-z][bdgkpt]$|ke$|te$/.test(w)) return 'Termine seco na última consoante, sem um "i" no fim.';
+  if (/(tch|ch|ge)$/.test(w)) return 'Diga o som final, curto, sem um "i" depois.';
+  if (/[a-z][bdgkpt]$|ke$|te$/.test(w)) { const c = w.replace(/e$/, '').slice(-1); return `Diga o "${c}" do final, curto, sem um "i" depois.`; }
   if (/m$|[a-z]me$|n$|ne$/.test(w) && w !== 'me') return /m$|me$/.test(w) ? 'Feche os lábios no "m" final.' : 'Encoste a língua no céu da boca no "n" final.';
   if (/r[a-z]?$|re$/.test(w) && w.length > 2) return 'No "r", enrole a língua para trás.';
   return '';

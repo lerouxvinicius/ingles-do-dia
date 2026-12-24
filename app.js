@@ -6,7 +6,7 @@ const dayKey = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2,
 const icon = (id, cls = 'ico') => `<svg class="${cls}"><use href="#i-${id}"/></svg>`;
 const days = n => n + (n === 1 ? ' dia' : ' dias');
 const L = window.LESSONS;
-const VERSION = 10; // mude junto com o cache em sw.js
+const VERSION = 11; // mude junto com o cache em sw.js
 const PASS = 6; // nota que conclui a lição e abre a próxima
 const KEY = 'ingles-do-dia-v1';
 const FOCUS_ICON = {'Gramática': 'book', 'Vocabulário': 'pen', 'Situação nos EUA': 'plane', 'Entrevista': 'brief', 'Conversa livre': 'ball', 'Revisão': 'loop'};
@@ -45,6 +45,7 @@ const MIC_ERR = {
   'mic-gone': 'O microfone escolhido não está conectado. Conecte o fone ou toque em Testar meus microfones.',
   'mic-silent': 'Este microfone ligou, mas não mandou som. Toque em Testar meus microfones e escolha outro.',
   'model': 'Não consegui carregar o reconhecimento de voz. Confira a internet e tente de novo.',
+  'no-words': 'Ouvi sua voz, mas não entendi as palavras. Toque e fale de novo, um pouco mais perto do celular.',
   'aborted': 'A gravação foi interrompida. Toque e fale de novo.'
 };
 // onText(final, parcial, terminou, erro): o erro só chega quando nada foi reconhecido.
@@ -189,10 +190,17 @@ let rec = null;
 function stopAll() { synth && synth.cancel(); setPlaying(false); rec && rec.stop(); }
 function drawLine() {
   const t = lesson.repeat[si];
-  $('#tgt').textContent = t; $('#scount').textContent = (si + 1) + '/' + lesson.repeat.length;
+  $('#tgt').innerHTML = t.split(' ').map(w => `<span role="button" tabindex="0">${esc(w)}</span>`).join(' '); $('#tipbox').innerHTML = ''; $('#scount').textContent = (si + 1) + '/' + lesson.repeat.length;
   $('#prev').disabled = si === 0; $('#nextl').textContent = si === lesson.repeat.length - 1 ? 'Ir para Responda' : 'Próxima frase';
   $('#sres').innerHTML = ''; if (!busy) $('#micst').textContent = canSpeak() ? 'Toque e fale' : AppMic.supported ? 'Toque em Testar meus microfones, logo abaixo.' : 'Microfone indisponível neste navegador. Use o Chrome.';
 }
+$('#tgt').onclick = e => {
+  const w = e.target.closest('span'); if (!w || busy) return;
+  const was = w.classList.contains('on'); $('#tgt').querySelectorAll('.on').forEach(x => x.classList.remove('on'));
+  $('#tipbox').innerHTML = was ? '' : howTo(words(w.textContent)); if (was) return;
+  w.classList.add('on'); speak(w.textContent.replace(/[.,?!]+$/, ''), 0, false, {rate: .7});
+};
+$('#tgt').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.target.click(); } };
 $('#hearline').onclick = () => speak(lesson.repeat[si]);
 $('#prev').onclick = () => { if (si > 0) { si--; drawLine(); } };
 $('#nextl').onclick = () => { if (si < lesson.repeat.length - 1) { si++; drawLine(); } else $('#chat').scrollIntoView({behavior: 'smooth', block: 'center'}); };
@@ -221,20 +229,26 @@ function ask() { const p = lesson.prompts[pIdx]; if (!p) { bubble('t', 'Great jo
 function drawSpeak() { si = 0; drawLine(); $('#chat').innerHTML = ''; pIdx = 0; ask(); }
 $('#send').onclick = () => {
   const t = $('#say').value.trim(), p = lesson.prompts[pIdx]; if (!t || !p) return;
-  bubble('u', t); $('#say').value = '';
+  bubble('u', t); $('#say').value = ''; $('#rst').textContent = ''; grow();
   const m = document.createElement('div'); m.className = 'model';
   m.innerHTML = `<div class="row" style="justify-content:space-between;flex-wrap:nowrap"><b>Resposta modelo</b><button class="say" aria-label="Ouvir">${icon('vol')}</button></div><div class="tx"></div><div class="mut" style="margin-top:4px">O que ela diz que a sua não disse? Repita em voz alta.</div>`;
   m.querySelector('.tx').textContent = p[1]; m.querySelector('button').onclick = () => speak(p[1]);
   $('#chat').append(m); pIdx++; setTimeout(ask, 350);
 };
 $('#chat').addEventListener('click', e => { const b = e.target.closest('.b.t'); if (b) speak(b.textContent); });
+const grow = () => { const t = $('#say'); t.style.height = 'auto'; t.style.height = Math.min(180, t.scrollHeight + 3) + 'px'; };
+$('#say').addEventListener('input', grow);
 $('#rmic').onclick = () => {
   if (!canSpeak()) { $('#rst').textContent = 'Toque no microfone do teclado para ditar.'; return; }
   if ($('#rmic').classList.contains('on')) { rec && rec.stop(); return; }
   if (busy || testing) return;
   synth && synth.cancel();
   const base = $('#say').value;
-  rec = listen((fin, inter, done, err) => { $('#rst').textContent = err || (done ? '' : 'Ouvindo…'); if (err) return; $('#say').value = (base ? base + ' ' : '') + (fin + ' ' + inter).trim(); }, on => { $('#rmic').classList.toggle('on', on); $('#rst').textContent = on ? 'Ouvindo…' : ''; }, info => { $('#rst').textContent = info; });
+  rec = listen((fin, inter, done, err, fit, clip) => {
+    $('#rst').textContent = err || (!done ? 'Ouvindo…' : clip ? 'Confira o texto e corrija se o app errou alguma palavra. Depois toque em enviar. ' : '');
+    if (done && clip) { const b = document.createElement('button'); b.className = 'sm'; b.textContent = 'Ouvir minha voz'; b.style.cssText = 'display:block;margin-top:8px'; b.onclick = () => { synth && synth.cancel(); AppMic.play(clip); }; $('#rst').append(b); }
+    if (!err) { $('#say').value = (base ? base + ' ' : '') + (fin + ' ' + inter).trim(); grow(); }
+  }, on => { $('#rmic').classList.toggle('on', on); $('#rst').textContent = on ? 'Ouvindo…' : ''; }, info => { $('#rst').textContent = info; });
 };
 
 /* ---------- escolher o microfone ---------- */
