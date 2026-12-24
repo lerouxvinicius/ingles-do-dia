@@ -6,7 +6,7 @@ const dayKey = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2,
 const icon = (id, cls = 'ico') => `<svg class="${cls}"><use href="#i-${id}"/></svg>`;
 const days = n => n + (n === 1 ? ' dia' : ' dias');
 const L = window.LESSONS;
-const VERSION = 6; // mude junto com o cache em sw.js
+const VERSION = 7; // mude junto com o cache em sw.js
 const PASS = 6; // nota que conclui a lição e abre a próxima
 const KEY = 'ingles-do-dia-v1';
 const FOCUS_ICON = {'Gramática': 'book', 'Vocabulário': 'pen', 'Situação nos EUA': 'plane', 'Entrevista': 'brief', 'Conversa livre': 'ball', 'Revisão': 'loop'};
@@ -42,11 +42,20 @@ const MIC_ERR = {
   'language-not-supported': 'O reconhecimento de voz em inglês não está disponível neste aparelho. Instale o idioma inglês (EUA) ou use o Chrome.',
   'audio-capture': 'Microfone não encontrado. Confira se ele está conectado e se outro app não está usando.',
   'no-speech': 'Não ouvi nada. Toque e fale de novo.',
+  'mic-gone': 'O microfone escolhido não está conectado. Conecte o fone ou toque em Testar meus microfones.',
+  'mic-silent': 'Este microfone ligou, mas não mandou som. Toque em Testar meus microfones e escolha outro.',
+  'model': 'Não consegui carregar o reconhecimento de voz. Confira a internet e tente de novo.',
   'aborted': 'A gravação foi interrompida. Toque e fale de novo.'
 };
 // onText(final, parcial, terminou, erro): o erro só chega quando nada foi reconhecido.
-function listen(onText, onState) {
-  if (!SR) return null;
+// Com um microfone escolhido em S.mic, quem ouve é o app; sem escolha, é o reconhecimento do celular.
+const canSpeak = () => !!(SR || S.mic);
+let busy = false;
+function listen(onText, onState, onInfo) {
+  if (S.mic) {
+    busy = true; onState(true);
+    return AppMic.listen(S.mic, {info: onInfo, off: () => onState(false), end: (text, err) => { busy = false; onState(false); onText(text, '', true, err ? MIC_ERR[err] : ''); }});
+  }
   const r = new SR(); r.lang = 'en-US'; r.interimResults = true;
   let final = '', err = '', over = false;
   const finish = () => { if (over) return; over = true; onState(false); onText(final.trim(), '', true, final.trim() ? '' : err); };
@@ -65,8 +74,12 @@ function listen(onText, onState) {
 }
 
 /* ---------- comparação ---------- */
+const NUM = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+const words = s => norm(s).split(' ').map(x => /^\d+$/.test(x) && NUM[x] || x);
 function diff(target, said) {
-  const t = norm(target).split(' '), s = norm(said).split(' ');
+  const t = words(target);
+  // "7" vale por "seven", e "over time" vale por "overtime" quando é assim que a frase escreve.
+  const s = words(said).flatMap((x, k, all) => t.includes(x + all[k + 1]) ? [x + all[k + 1]] : k && t.includes(all[k - 1] + x) ? [] : [x]);
   const m = Array.from({length: t.length + 1}, () => new Array(s.length + 1).fill(0));
   for (let i = t.length - 1; i >= 0; i--) for (let j = s.length - 1; j >= 0; j--)
     m[i][j] = t[i] === s[j] ? 1 + m[i + 1][j + 1] : Math.max(m[i + 1][j], m[i][j + 1]);
@@ -166,25 +179,27 @@ function drawLine() {
   const t = lesson.repeat[si];
   $('#tgt').textContent = t; $('#scount').textContent = (si + 1) + '/' + lesson.repeat.length;
   $('#prev').disabled = si === 0; $('#nextl').textContent = si === lesson.repeat.length - 1 ? 'Ir para Responda' : 'Próxima frase';
-  $('#sres').innerHTML = ''; $('#micst').textContent = SR ? 'Toque e fale' : 'Microfone indisponível neste navegador. Use o Chrome.';
+  $('#sres').innerHTML = ''; if (!busy) $('#micst').textContent = canSpeak() ? 'Toque e fale' : AppMic.supported ? 'Toque em Testar meus microfones, logo abaixo.' : 'Microfone indisponível neste navegador. Use o Chrome.';
 }
 $('#hearline').onclick = () => speak(lesson.repeat[si]);
 $('#prev').onclick = () => { if (si > 0) { si--; drawLine(); } };
 $('#nextl').onclick = () => { if (si < lesson.repeat.length - 1) { si++; drawLine(); } else $('#chat').scrollIntoView({behavior: 'smooth', block: 'center'}); };
 $('#mic').onclick = () => {
-  if (!SR) return;
+  if (!canSpeak()) return;
   if ($('#sayc').classList.contains('listening')) { rec && rec.stop(); return; }
+  if (busy || testing) return;
   synth && synth.cancel();
-  const target = lesson.repeat[si], idx = si;
+  const target = lesson.repeat[si], idx = si, scores = shadowScores;
   rec = listen((fin, inter, done, err) => {
-    if (err) { $('#micst').textContent = err; return; }
+    if (err) { $('#micst').textContent = err; if (AppMic.supported) $('#sres').innerHTML = '<button class="sm" data-mictest style="margin-top:10px">Testar meus microfones</button>'; return; }
     if (!done) { $('#micst').textContent = (fin + ' ' + inter).trim() || 'Ouvindo…'; return; }
     if (!fin) { $('#micst').textContent = 'Não ouvi nada. Toque e fale de novo.'; return; }
-    const d = diff(target, fin); shadowScores[idx] = Math.max(shadowScores[idx] || 0, d.pct); S.spoken++; save();
-    const k = d.pct >= 85 ? ['good', 'Ótima pronúncia!'] : d.pct >= 60 ? ['mid', 'Quase lá. Repita as palavras em vermelho.'] : ['bad', 'Ouça a frase de novo e tente mais uma vez.'];
+    const d = diff(target, fin); scores[idx] = Math.max(scores[idx] || 0, d.pct); S.spoken++; save();
     $('#micst').textContent = 'Toque e fale';
+    if (scores !== shadowScores || idx !== si) return; // já mudou de frase ou de lição
+    const k = d.pct >= 85 ? ['good', 'Ótima pronúncia!'] : d.pct >= 60 ? ['mid', 'Quase lá. Repita as palavras em vermelho.'] : ['bad', 'Ouça a frase de novo e tente mais uma vez.'];
     $('#sres').innerHTML = `<div class="result ${k[0]}">${icon(k[0] === 'good' ? 'check' : 'loop')}<div><b>${k[1]}</b> <span class="mut">${d.pct}%</span><div style="margin-top:4px">${d.html}</div></div></div>`;
-  }, on => { $('#sayc').classList.toggle('listening', on); if (on) $('#micst').textContent = 'Ouvindo…'; });
+  }, on => { $('#sayc').classList.toggle('listening', on); if (on) $('#micst').textContent = 'Ouvindo…'; }, info => { $('#micst').textContent = info; });
 };
 
 let pIdx = 0;
@@ -201,11 +216,52 @@ $('#send').onclick = () => {
 };
 $('#chat').addEventListener('click', e => { const b = e.target.closest('.b.t'); if (b) speak(b.textContent); });
 $('#rmic').onclick = () => {
-  if (!SR) { $('#rst').textContent = 'Toque no microfone do teclado para ditar.'; return; }
+  if (!canSpeak()) { $('#rst').textContent = 'Toque no microfone do teclado para ditar.'; return; }
   if ($('#rmic').classList.contains('on')) { rec && rec.stop(); return; }
+  if (busy || testing) return;
+  synth && synth.cancel();
   const base = $('#say').value;
-  rec = listen((fin, inter, done, err) => { if (err) { $('#rst').textContent = err; return; } $('#say').value = (base ? base + ' ' : '') + (fin + ' ' + inter).trim(); }, on => { $('#rmic').classList.toggle('on', on); $('#rst').textContent = on ? 'Ouvindo…' : ''; });
+  rec = listen((fin, inter, done, err) => { $('#rst').textContent = err || (done ? '' : 'Ouvindo…'); if (err) return; $('#say').value = (base ? base + ' ' : '') + (fin + ' ' + inter).trim(); }, on => { $('#rmic').classList.toggle('on', on); $('#rst').textContent = on ? 'Ouvindo…' : ''; }, info => { $('#rst').textContent = info; });
 };
+
+/* ---------- escolher o microfone ---------- */
+let testing = false, mics = [];
+function drawMic() {
+  $('#micp').hidden = !AppMic.supported;
+  $('#mnow').textContent = S.mic ? 'Em uso: ' + S.mic.name + '. O app ouve direto por ele.' : 'Em uso: o microfone que o celular escolhe. Se ele não ouvir você, teste os outros.';
+  const rows = mics.length ? mics : S.mic ? [S.mic] : [];
+  $('#mlist').innerHTML = rows.map((d, i) => `<button class="mopt ${S.mic && S.mic.id === d.id ? 'on' : ''}" data-mic="${i}"><span class="txt">${esc(d.name)}<small>${d.res || ''}</small></span><span class="bar"><i id="mb${i}"></i></span></button>`).join('')
+    + (S.mic && SR ? '<button class="mopt" data-mic="sys"><span class="txt">Voltar ao reconhecimento do celular</span></button>' : '');
+}
+function useMic(d) {
+  S.mic = d ? {id: d.id, label: d.label, name: d.name} : null; save(); drawMic(); drawLine();
+  if (!d) { $('#mst').textContent = ''; return; }
+  const ok = 'Pronto! Suba a tela e toque no microfone amarelo.';
+  $('#mst').textContent = 'Preparando o reconhecimento de voz…';
+  AppMic.prepare(p => { $('#mst').textContent = 'Baixando o reconhecimento de voz (40 MB, só na primeira vez): ' + p + '%'; })
+    .then(() => { if (S.mic) $('#mst').textContent = ok; }, () => { $('#mst').textContent = MIC_ERR.model; });
+}
+async function testMics() {
+  if (testing || busy) return;
+  testing = true; $('#mtest').disabled = true; stopAll();
+  try {
+    $('#mst').textContent = 'Se o celular pedir, permita o microfone.';
+    mics = await AppMic.devices(true); drawMic();
+    for (const [i, d] of mics.entries()) {
+      d.res = 'Testando. Conte em voz alta: one, two, three…'; drawMic();
+      $('#mst').textContent = `Testando ${i + 1} de ${mics.length}: fale sem parar.`;
+      try { d.vol = await AppMic.test(d.id, 4500, v => { const b = $('#mb' + i); if (b) b.style.width = Math.min(100, v * 700) + '%'; }); d.res = d.vol ? 'Ouviu sua voz' : 'Não ouviu nada'; }
+      catch (e) { d.vol = 0; d.res = 'Não ligou'; }
+      drawMic();
+    }
+    const best = [...mics].sort((a, b) => b.vol - a.vol)[0];
+    if (best && best.vol) useMic(best); else $('#mst').textContent = 'Nenhum microfone ouviu você. Confira se o fone está conectado, se a permissão está liberada e teste de novo falando mais alto.';
+  } catch (e) { $('#mst').textContent = MIC_ERR[AppMic.code(e)]; }
+  testing = false; $('#mtest').disabled = false;
+}
+$('#mtest').onclick = testMics;
+$('#mlist').onclick = e => { const b = e.target.closest('[data-mic]'); if (!b || testing || busy) return; useMic(b.dataset.mic === 'sys' ? null : (mics.length ? mics : [S.mic])[+b.dataset.mic]); };
+$('#sres').addEventListener('click', e => { if (e.target.closest('[data-mictest]')) { $('#micp').scrollIntoView({block: 'center'}); testMics(); } });
 
 /* ---------- praticar ---------- */
 function drawEx() {
@@ -246,7 +302,7 @@ $('#finish').onclick = () => {
   $('#check').onclick();
   const auto = Object.values(answers), ex = auto.length ? auto.filter(Boolean).length / auto.length : 0;
   const sv = lesson.repeat.map((_, i) => shadowScores[i] || 0), sh = sv.reduce((a, b) => a + b, 0) / sv.length / 100;
-  const score = Math.round((SR ? ex * 6 + sh * 4 : ex * 10) * 10) / 10; // sem reconhecimento de voz, só os exercícios contam
+  const score = Math.round((canSpeak() ? ex * 6 + sh * 4 : ex * 10) * 10) / 10; // sem reconhecimento de voz, só os exercícios contam
   const now = new Date(), y = new Date(), y2 = new Date(); y.setDate(y.getDate() - 1); y2.setDate(y2.getDate() - 2);
   const today = dayKey(now);
   if (S.lastDate !== today) S.streak = (S.lastDate === dayKey(y) || (now.getDay() === 1 && S.lastDate === dayKey(y2))) ? (S.streak || 0) + 1 : 1;
@@ -257,8 +313,8 @@ $('#finish').onclick = () => {
   else if (score >= PASS) msg = 'Bom trabalho! ' + next + ' Para subir a nota, repita as frases e os exercícios.';
   else msg = 'Vale refazer esta lição com calma, ouvindo cada frase antes de repetir.';
   unlockNext(); save(); drawPath();
-  const parts = `Exercícios ${Math.round(ex * 100)}%` + (SR ? `, repetição ${Math.round(sh * 100)}%` : '');
-  const note = !SR ? '<p class="mut">Este navegador não reconhece voz, então a nota veio só dos exercícios.</p>'
+  const parts = `Exercícios ${Math.round(ex * 100)}%` + (canSpeak() ? `, repetição ${Math.round(sh * 100)}%` : '');
+  const note = !canSpeak() ? '<p class="mut">Este navegador não reconhece voz, então a nota veio só dos exercícios.</p>'
     : !Object.keys(shadowScores).length ? '<div class="result mid"><div>Você não gravou nenhuma frase. A repetição na aba Falar vale 40% da nota.<br><button class="sm" data-go="falar" style="margin-top:8px">Gravar frases agora</button></div></div>' : '';
   $('#eval').innerHTML = `<div class="panel" style="text-align:center"><div class="score">${score}</div><div class="mut">de 10</div><p>${parts}</p><p class="msg"></p>${note}<button class="cta" data-go="trilha">Voltar para a trilha</button></div>`;
   $('#eval .msg').textContent = msg;
@@ -304,6 +360,7 @@ function openLesson(i) {
   drawPath(); drawReview(); drawLearn(); drawListen(); drawSpeak(); drawEx();
 }
 unlockNext(); // quem já tem nota para passar na lição atual
+drawMic();
 openLesson(Math.min(S.cur, L.length - 1));
 go(location.hash.slice(1));
 

@@ -141,6 +141,13 @@ details.panel summary{cursor:pointer;font-weight:500}
 #rmic.on{background:var(--rose)}
 #send{background:var(--sun);color:#1b1230}
 
+.mopt{display:flex;align-items:center;gap:12px;width:100%;text-align:left;margin-top:8px;padding:10px 14px;border:1.5px solid transparent}
+.mopt.on{border-color:var(--mint)}
+.mopt .txt{flex:1}
+.mopt small{display:block;color:var(--mut);font-size:13px;font-weight:400}
+.mopt .bar{width:70px;background:var(--bg);margin:0}
+.mopt .bar i{background:var(--mint);width:0}
+
 /* praticar e progresso */
 .exq{background:var(--card);border-radius:18px;padding:16px;margin-top:12px}
 .exq label{display:block;margin-bottom:10px}
@@ -232,6 +239,13 @@ details.panel summary{cursor:pointer;font-weight:500}
     <div id="sres"></div>
     <div class="nav2"><button class="ghost" id="prev">Anterior</button><button id="nextl">Próxima frase</button></div>
   </div>
+  <div class="panel" id="micp">
+    <h3>Microfone</h3>
+    <p class="mut" id="mnow"></p>
+    <div id="mlist"></div>
+    <button id="mtest" style="width:100%;margin-top:10px">Testar meus microfones</button>
+    <p class="mut" id="mst" role="status"></p>
+  </div>
   <div class="panel">
     <h3>Responda</h3>
     <p class="mut">Responda falando. Depois compare com a resposta modelo.</p>
@@ -302,6 +316,7 @@ details.panel summary{cursor:pointer;font-weight:500}
 </svg>
 
 <script src="lessons.js"></script>
+<script src="mic.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
