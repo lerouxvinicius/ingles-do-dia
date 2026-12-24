@@ -158,12 +158,17 @@ details.panel summary{cursor:pointer;font-weight:500}
 .tl{display:flex;align-items:center;gap:12px;background:var(--card2);border-radius:16px;padding:10px 12px}
 .tl b{font-size:20px;font-weight:700;display:block;line-height:1.1}
 .tl .ico{color:var(--violet)}
-.ms{display:flex;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.ms{display:flex;gap:12px;align-items:center;width:100%;padding:14px 0;text-align:left;font-size:16px;font-weight:400;background:none;border-radius:0;border-bottom:1px solid var(--line)}
+.ms:active{background:var(--card2)}
+.ms .txt{flex:1;display:block}
+.ms .txt .row{justify-content:space-between}
+.ms .todo{display:inline-block;margin-top:10px;padding:7px 12px;border-radius:11px;background:var(--card2);font-size:13px;font-weight:500}
+.ms .go{color:var(--mut)}
 .ms:last-child{border-bottom:0}
 .ms .ck{width:28px;height:28px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;flex:none}
 .ms.done .ck{background:var(--mint);border-color:var(--mint);color:#10251d}
 .ms .ck .ico{width:16px;height:16px}
-.bar{height:6px;background:var(--card2);border-radius:3px;margin-top:6px;overflow:hidden}
+.bar{display:block;height:6px;background:var(--card2);border-radius:3px;margin-top:6px;overflow:hidden}
 .bar i{display:block;height:100%;background:var(--sun);border-radius:3px}
 .score{font-size:56px;font-weight:700;color:var(--sun);line-height:1}
 </style>

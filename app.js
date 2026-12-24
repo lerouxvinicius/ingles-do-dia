@@ -260,11 +260,19 @@ function drawProgress() {
   $('#streak2').textContent = days(S.streak || 0);
   const high = vals.filter(s => s >= 9).length;
   const goals = [['Concluir 6 lições', done, 6, 'trilha', 'Continuar a trilha'], ['Falar 50 frases em voz alta', S.spoken, 50, 'falar', 'Gravar frases agora'], ['Tirar 9 ou mais em 3 lições', high, 3, 'praticar', 'Refazer os exercícios'], ['Estudar 7 dias seguidos', S.streak || 0, 7, 'aprender', 'Fazer a lição de hoje']];
-  $('#ms').innerHTML = goals.map(g => { const ok = g[1] >= g[2]; return `<div class="ms ${ok ? 'done' : ''}"><span class="ck">${ok ? icon('check') : ''}</span><div style="flex:1"><div class="row" style="justify-content:space-between"><span>${g[0]}</span><span class="mut">${Math.min(g[1], g[2])}/${g[2]}</span></div><div class="bar"><i style="width:${Math.min(100, 100 * g[1] / g[2])}%"></i></div>${ok ? '' : `<button class="sm" data-goal="${g[3]}" style="margin-top:10px">${g[4]}</button>`}</div></div>`; }).join('');
+  $('#ms').innerHTML = goals.map(g => { const ok = g[1] >= g[2]; return `<button class="ms ${ok ? 'done' : ''}" data-goal="${g[3]}"><span class="ck">${ok ? icon('check') : ''}</span><span class="txt"><span class="row"><span>${g[0]}</span><span class="mut">${Math.min(g[1], g[2])}/${g[2]}</span></span><span class="bar"><i style="width:${Math.min(100, 100 * g[1] / g[2])}%"></i></span>${ok ? '' : `<span class="todo">${g[4]}</span>`}</span><span class="go">${icon('chev')}</span></button>`; }).join('');
 }
 $('#ms').addEventListener('click', e => {
   const b = e.target.closest('[data-goal]'); if (!b) return;
   const to = b.dataset.goal, busy = Object.keys(shadowScores).length && !$('#eval').innerHTML; // lição começada e não concluída
+  if (to === 'trilha' && !busy) { // primeira lição que ainda falta concluir
+    const i = L.findIndex((_, k) => k <= unlocked() && !(S.scores[k] >= PASS));
+    if (i >= 0 && i !== li) openLesson(i);
+  }
+  if (to === 'falar') { // primeira frase ainda não gravada
+    const i = lesson.repeat.findIndex((_, k) => shadowScores[k] == null);
+    if (i >= 0) { si = i; drawLine(); }
+  }
   if (to === 'aprender' && !busy && li !== unlocked()) openLesson(unlocked());
   if (to === 'praticar' && !busy) {
     // Refaz uma lição que ainda pode chegar a 9: a aberta ou, se não servir, a de maior nota abaixo de 9.
@@ -273,6 +281,7 @@ $('#ms').addEventListener('click', e => {
     if (i !== li) openLesson(i); else if ($('#eval').innerHTML) drawEx();
   }
   go(to);
+  if (to === 'trilha') $('.node.cur').scrollIntoView({block: 'center'});
 });
 
 /* ---------- montar ---------- */
