@@ -1,0 +1,53 @@
+// Explicações dos exercícios da aba Praticar. A chave é a "versão certa" que está em lessons.js.
+window.WHY = {
+  "My team uses Spark every day.": 'My team = "it" (uma coisa só), então o verbo ganha -s: uses.',
+  "I'm in charge of the data pipelines.": '"Ser responsável por" é "to be in charge of" ou "to be responsible for".',
+  "She works with Python and SQL.": 'Com he, she e it, o verbo ganha -s: she works.',
+  "Do you use dbt at work?": 'Pergunta no presente com you começa com "do".',
+  "latency": '"Latency" é o termo técnico para o tempo que o dado leva até chegar.',
+  "There's a trade-off between cost and speed.": '"Trade-off" é uma escolha em que você ganha de um lado e perde do outro. Custo é "cost" e velocidade é "speed".',
+  "We run batch jobs every night.": '"Batch" é o lote de processamento: batch jobs rodam de tempos em tempos.',
+  "Could you repeat that, please?": 'Para pedir com educação, comece com "could you" ou "can you".',
+  "I have nothing to declare.": '"To declare" é declarar. Depois de "nothing to", o verbo fica na forma simples.',
+  "customs": '"Customs" é alfândega e sempre leva -s. "Custom", sem -s, é costume.',
+  "Before that, I worked as an analyst.": '"Before that" quer dizer "antes disso".',
+  "I'm looking for a remote role.": '"Procurar" é "look for". Vaga pode ser role, job ou position.',
+  "I've worked with data since 2019.": 'Algo que começou no passado e continua usa "have worked". Com "since", não se usa "I am work".',
+  "won": '"Win" é irregular: win, won, won. Soa igual a "one".',
+  "It was a close game.": 'Jogo apertado é "a close game". "Tight" também aparece, mas "close" é o mais comum.',
+  "They lost yesterday.": '"Yesterday" pede passado, e "lose" é irregular: lose, lost.',
+  "The job failed, so I checked the logs.": '"So" quer dizer "então" e mostra a consequência.',
+  "Reading is easy, but listening is hard.": '"But" quer dizer "mas" e mostra contraste.',
+  "I study English because I want to work abroad.": '"Because" é porque, "want to" + verbo é querer fazer, e "abroad" é no exterior.',
+  "built": '"Build" é irregular: build, built, built.',
+  "The project took three months.": '"Take" é irregular: take, took. "It took three months" = levou três meses.',
+  "Did you use Python?": 'Depois de "did", o verbo volta à forma simples: use.',
+  "Can we get the check, please?": 'Nos EUA, a conta do restaurante é "the check".',
+  "No worries.": '"No worries" e "no problem" são o nosso "sem problema".',
+  "receipt": '"Receipt" é recibo, e o "p" não se fala. "Recipe" é receita de comida.',
+  "I'd like a table for two.": '"I\'d like" (I would like) é o jeito educado de dizer "eu quero".',
+  "Could you drop me off here?": '"Drop off" é deixar alguém em um lugar. "Me" fica no meio: drop me off.',
+  "I'd like the chicken, please.": '"I want" soa seco. Em restaurante, prefira "I\'d like".',
+  "first, then, after that, finally": 'A ordem para contar etapas: first, then, after that, finally.',
+  "We load the raw data into S3.": '"Raw data" são dados brutos, e carregar para dentro de um lugar é "load into".',
+  "Airflow schedules the jobs every hour.": '"Agendar" é "schedule". Airflow = "it", então o verbo ganha -s.',
+  "threw": '"Throw" é irregular: throw, threw, thrown.',
+  "I'm not so sure about that.": '"Ter certeza" é "to be sure": I\'m sure, I\'m not sure.',
+  "In my opinion, the offense was better.": '"Na minha opinião" é "in my opinion".',
+  "I am going to apply for remote jobs.": 'Plano para o futuro: am/is/are + going to + verbo.',
+  "We're going to watch the game tonight.": 'Plano para o futuro: am/is/are + going to + verbo. Hoje à noite é "tonight".',
+  "She's going to move next year.": 'Faltou o "is": she is going to, ou she\'s going to.',
+};
+// Outras respostas que também estão certas, com um comentário. Contam como acerto.
+window.ALSO = {
+  "latency": {delay: 'Também serve! "Delay" é atraso em geral. Em dados, o termo técnico é "latency".', lag: 'Também serve! "Lag" é mais informal. Em dados, o termo técnico é "latency".', 'response time': 'Também serve! O termo da lição é "latency".'},
+  "There's a trade-off between cost and speed.": {"there's a choice between cost and speed": 'Também está certo! Em dados, o mais usado é "trade-off".', 'there is a choice between cost and speed': 'Também está certo! Em dados, o mais usado é "trade-off".'},
+  "It was a close game.": {'it was a tight game': 'Também está certo! "Close game" é o mais comum.'},
+};
+// Palavras que confundem. Só aparece se a pessoa escreveu a palavra e ela não está na versão certa.
+window.MIXUP = {
+  choose: '"Choose" é o verbo escolher. A escolha é "choice".', cust: '"Custo" se escreve "cost".', velocity: '"Velocity" é mais da física. No dia a dia, velocidade é "speed".', lots: '"Lots" quer dizer "muitos".', lot: '"A lot" quer dizer "muito".',
+  recipe: '"Recipe" é receita de comida.', custom: '"Custom" é costume ou personalizado.', bill: '"Bill" é mais britânico para a conta. Nos EUA, diga "check".', account: '"Account" é conta de banco ou de usuário.', actually: '"Actually" é "na verdade", não "atualmente".',
+  loose: '"Loose" é frouxo. Perder é "lose", e o passado é "lost".', losed: 'O passado de "lose" é "lost".', winned: 'O passado de "win" é "won".', builded: 'O passado de "build" é "built".', throwed: 'O passado de "throw" é "threw".', taked: 'O passado de "take" é "took".', brute: '"Brute" é bruto no sentido de violento. Dado bruto é "raw data".',
+  outside: '"Outside" é do lado de fora. No exterior é "abroad".', exterior: 'No exterior é "abroad".', searching: '"Searching for" existe, mas para vaga o natural é "looking for".', vacancy: '"Vacancy" existe, mas o natural é "role", "job" ou "position".', assist: '"Assist" é ajudar. Assistir a algo é "watch".', leave: '"Leave" é ir embora ou deixar algo. Deixar alguém num lugar é "drop off".',
+};

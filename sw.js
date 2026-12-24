@@ -1,6 +1,6 @@
-const C = 'ingles-v12';
+const C = 'ingles-v13';
 const VOZ = 'ingles-voz-1'; // reconhecimento de voz (40 MB): baixado só quando usado e mantido entre versões. Se mudar algo em voz/, mude este nome
-const FILES = ['./', 'index.html', 'app.js', 'lessons.js', 'mic.js', 'pron.js', 'correct.js', 'voz-worker.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
+const FILES = ['./', 'index.html', 'app.js', 'lessons.js', 'mic.js', 'pron.js', 'correct.js', 'why.js', 'voz-worker.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 // Versões que ainda não sabiam se atualizar sozinhas: a página aberta é recarregada uma vez.
 const OLD = ['ingles-v1', 'ingles-v2', 'ingles-v3', 'ingles-v4', 'ingles-v5'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(FILES.map(f => new Request(f, {cache: 'reload'}))))); self.skipWaiting(); });

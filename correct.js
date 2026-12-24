@@ -9,6 +9,7 @@ window.Correct = (() => {
   // Cada regra: o que procurar, como corrigir e por quê. A ordem importa.
   const plural = w => /person$/i.test(w) ? w.replace(/person$/i, 'people') : /(s|x|ch|sh)$/i.test(w) ? w + 'es' : /[^aeiou]y$/i.test(w) ? w.slice(0, -1) + 'ies' : w + 's';
   const RULES = [
+    R(/\b(supported|managed|led|sponsored) for (?!(?:\w+ )?(?:years?|months?|weeks?|days?|hours?|now|free|example)\b)/gi, (m, a) => a + ' by ', 'Quem faz a ação vem depois de "by": supported by many people.'),
     R(/\bstuding\b/gi, () => 'studying', 'Confira como se escreve esta palavra.'),
     R(/\b(I|we|you|they)(?: am| are|'m|'re) (\w+ing) ((?:\w+ ){0,4}?)since\b/gi, (m, a, v, x) => `${a} have been ${v} ${x}since`, 'Algo que começou antes e continua: I have been working here since 2020.'),
     R(/\b(he|she|it)(?: is|'s) (\w+ing) ((?:\w+ ){0,4}?)since\b/gi, (m, a, v, x) => `${a} has been ${v} ${x}since`, 'Algo que começou antes e continua: She has been working here since 2020.'),

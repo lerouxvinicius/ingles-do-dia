@@ -6,7 +6,7 @@ const dayKey = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2,
 const icon = (id, cls = 'ico') => `<svg class="${cls}"><use href="#i-${id}"/></svg>`;
 const days = n => n + (n === 1 ? ' dia' : ' dias');
 const L = window.LESSONS;
-const VERSION = 12; // mude junto com o cache em sw.js
+const VERSION = 13; // mude junto com o cache em sw.js
 const PASS = 6; // nota que conclui a lição e abre a próxima
 const KEY = 'ingles-do-dia-v1';
 const FOCUS_ICON = {'Gramática': 'book', 'Vocabulário': 'pen', 'Situação nos EUA': 'plane', 'Entrevista': 'brief', 'Conversa livre': 'ball', 'Revisão': 'loop'};
@@ -252,9 +252,7 @@ async function correct(t, voice) {
   let r, scores = null;
   try { r = await Correct.run(t, !voice); } catch (e) { box.innerHTML = '<span class="mut">Não consegui corrigir agora. Compare com a resposta modelo.</span>'; return; }
   if (voice) scores = await AppMic.score(voice.clip, t).catch(() => null);
-  box.innerHTML = (r.found.length
-    ? `<b>Sua resposta corrigida</b><div style="margin-top:6px">${esc(r.text)}</div>${r.found.map(f => `<div class="chg"><s>${esc(f.from)}</s> → <b>${esc(f.to)}</b><div class="mut">${esc(f.why)}</div></div>`).join('')}`
-    : '<span class="ok2">Não encontrei erros de gramática.</span>')
+  box.innerHTML = fixHtml(r)
     + (r.short ? '<div class="mut" style="margin-top:6px">Tente responder com uma frase completa, como na resposta modelo.</div>' : '')
     + (r.full ? '' : '<div class="mut" style="margin-top:6px">O corretor completo não carregou. Conferi só os erros mais comuns.</div>');
   if (scores) {
@@ -340,8 +338,12 @@ $('#sres').addEventListener('click', e => { if (e.target.closest('[data-mictest]
 /* ---------- praticar ---------- */
 function drawEx() {
   $('#ecount').textContent = lesson.exercises.length + ' exercícios';
-  $('#exs').innerHTML = lesson.exercises.map((x, i) => `<div class="exq"><label for="ex${i}">${esc(x[0])}</label><input id="ex${i}" autocomplete="off" autocapitalize="off"${isShort(x) ? ' placeholder="Só a palavra ou a frase toda"' : ''}><div class="res" id="er${i}"></div></div>`).join('');
+  $('#exs').innerHTML = lesson.exercises.map((x, i) => `<div class="exq"><label for="ex${i}">${esc(x[0])}</label><textarea id="ex${i}" rows="1" autocomplete="off" autocapitalize="off"${isShort(x) ? ' placeholder="Só a palavra ou a frase toda"' : ''}></textarea><div class="res" id="er${i}"></div></div>`).join('');
   $('#eval').innerHTML = '';
+  document.querySelectorAll('#exs textarea').forEach(t => {
+    t.oninput = () => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 3 + 'px'; };
+    t.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); t.blur(); } };
+  });
 }
 // Exercícios em que basta escrever a parte que falta ou que muda.
 const isShort = x => x[0].includes('___') || /^Corrija:/i.test(x[0]);
@@ -363,13 +365,59 @@ function accepted(x) {
   const fill = a => norm(phrase.replace('___', () => a)).replace(/ '/g, "'"); // "I 'm" vira "I'm"
   return [...x[1].map(norm), ...x[1].map(fill), norm(x[2])];
 }
+// Compara palavra por palavra: em vermelho o que sobrou na resposta, em verde o que faltou.
+function compare(mine, right) {
+  const A = mine.trim().split(/\s+/), B = right.trim().split(/\s+/), a = A.map(norm), b = B.map(norm);
+  const m = Array.from({length: a.length + 1}, () => new Array(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) m[i][j] = a[i] === b[j] ? 1 + m[i + 1][j + 1] : Math.max(m[i + 1][j], m[i][j + 1]);
+  const ka = new Set(), kb = new Set(); let i = 0, j = 0;
+  while (i < a.length && j < b.length) { if (a[i] === b[j]) { ka.add(i++); kb.add(j++); } else if (m[i + 1][j] >= m[i][j + 1]) i++; else j++; }
+  return {close: 2 * ka.size / (a.length + b.length), extra: a.filter((_, k) => !ka.has(k)),
+    mine: A.map((w, k) => ka.has(k) ? esc(w) : `<span class="w-no">${esc(w)}</span>`).join(' '), right: B.map((w, k) => kb.has(k) ? esc(w) : `<span class="w-ok"><b>${esc(w)}</b></span>`).join(' ')};
+}
+// Uma ou duas letras de diferença: é erro de digitação, não de inglês.
+function typo(x, y) {
+  const d = Array.from({length: x.length + 1}, (_, i) => [i]); for (let j = 0; j <= y.length; j++) d[0][j] = j;
+  for (let i = 1; i <= x.length; i++) for (let j = 1; j <= y.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (x[i - 1] === y[j - 1] ? 0 : 1));
+  return y.length > 3 && d[x.length][y.length] <= (y.length > 6 ? 2 : 1);
+}
+const hearBtn = t => `<button class="sm hearv" data-hear="${esc(t)}" style="margin-top:10px">Ouvir a versão certa</button>`;
+function fixHtml(r) {
+  return r.found.length
+    ? `<b>Sua frase corrigida</b><div style="margin-top:6px">${esc(r.text)}</div>${r.found.map(f => `<div class="chg"><s>${esc(f.from)}</s> → <b>${esc(f.to)}</b><div class="mut">${esc(f.why)}</div></div>`).join('')}`
+    : '<span class="ok2">Não encontrei erros de gramática.</span>';
+}
+// Frase livre: corrige o que a pessoa escreveu e mostra outro exemplo.
+async function freeAnswer(x, v, out) {
+  const other = `<div style="margin-top:12px"><span class="mut">Outro exemplo:</span> ${esc(x[2])}</div>`;
+  if (!v.trim()) { out.innerHTML = '<span class="mut">Em branco. Escreva sua frase para o app corrigir.</span>' + other; return; }
+  const turn = out.dataset.turn = String(Math.random());
+  out.innerHTML = '<span class="mut">Corrigindo sua frase…</span>';
+  const r = await Correct.run(v, true).catch(() => null);
+  if (out.dataset.turn !== turn) return; // já corrigiu de novo
+  if (!r) { out.innerHTML = '<span class="mut">Não consegui corrigir agora.</span>' + other; return; }
+  const need = [...x[0].matchAll(/"([^"]+)"/g)].map(m => m[1]).filter(w => !norm(v).includes(norm(w)));
+  out.innerHTML = `<div class="fix">${fixHtml(r)}${need.length ? `<div class="mut" style="margin-top:8px">Faltou usar "${esc(need.join('", "'))}" na frase.</div>` : ''}${r.short ? '<div class="mut" style="margin-top:8px">Tente uma frase completa, com sujeito e verbo.</div>' : ''}${r.full ? '' : '<div class="mut" style="margin-top:8px">O corretor completo não carregou. Conferi só os erros mais comuns.</div>'}</div>${other}`;
+  practice(out.firstChild, r.text);
+}
 $('#check').onclick = () => {
   answers = {};
   lesson.exercises.forEach((x, i) => {
-    const v = $('#ex' + i).value, out = $('#er' + i);
-    if (!x[1].length) { out.innerHTML = `<span class="mut">Resposta livre. Um exemplo:</span> ${esc(x[2])}`; return; }
-    const ok = accepted(x).includes(norm(v)); answers[i] = ok;
-    out.innerHTML = ok ? '<span class="w-ok">Certo!</span>' : `<span class="w-no">${v.trim() ? 'Quase.' : 'Em branco.'}</span> Versão certa: ${esc(x[2])}`;
+    const v = $('#ex' + i).value, out = $('#er' + i), key = norm(v);
+    if (!x[1].length) { freeAnswer(x, v, out); return; }
+    const also = Object.entries(ALSO[x[2]] || {}).find(a => norm(a[0]) === key), ok = accepted(x).includes(key) || !!also; answers[i] = ok;
+    if (ok) { out.innerHTML = `<span class="w-ok">Certo!</span>${also ? `<div class="why">${esc(also[1])}</div>` : ''}`; return; }
+    const why = WHY[x[2]] ? `<div class="why">${esc(WHY[x[2]])}</div>` : '';
+    if (!key) { out.innerHTML = `<span class="w-no">Em branco.</span> Versão certa: ${esc(x[2])}${why}${hearBtn(x[2])}`; return; }
+    // Compara com a resposta aceita mais parecida, para não marcar como erro o que também estaria certo.
+    const tidy = r => (r.includes(' ') ? r[0].toUpperCase() + r.slice(1) + (/[.?!]$/.test(r) ? '' : x[2].slice(-1).replace(/[a-z]/i, '')) : r).replace(/\bi\b/g, 'I');
+    const best = [x[2], ...x[1].map(tidy)].map(r => ({r, c: compare(v, r)})).sort((p, q) => q.c.close - p.c.close)[0], c = best.c;
+    const spell = accepted(x).some(a => typo(key, a)), long = key.includes(' ') && c.close > 0;
+    const right = norm(best.r) === norm(x[2]) || !long ? x[2] : best.r;
+    const mix = [...new Set(c.extra.length ? c.extra : key.split(' '))].filter(w => MIXUP[w] && !norm(x[2]).split(' ').includes(w)).map(w => `<div class="why">${esc(MIXUP[w])}</div>`).join('');
+    out.innerHTML = `<span class="w-no">${spell || c.close >= .5 ? 'Quase.' : 'Ainda não.'}</span>${spell ? ' Confira a escrita.' : ''}`
+      + (long ? `<div style="margin-top:6px"><span class="mut">Você:</span> ${c.mine}</div>` : '')
+      + `<div style="margin-top:6px"><span class="mut">Versão certa:</span> ${long && right === best.r ? c.right : esc(right)}</div>${mix}${why}${hearBtn(right)}`;
   });
 };
 $('#finish').onclick = () => {
