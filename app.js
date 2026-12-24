@@ -4,7 +4,9 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const norm = s => String(s).toLowerCase().replace(/[’‘]/g, "'").replace(/[^a-z0-9' ]+/g, ' ').replace(/\s+/g, ' ').trim();
 const dayKey = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 const icon = (id, cls = 'ico') => `<svg class="${cls}"><use href="#i-${id}"/></svg>`;
+const days = n => n + (n === 1 ? ' dia' : ' dias');
 const L = window.LESSONS;
+const PASS = 6; // nota que conclui a lição e abre a próxima
 const KEY = 'ingles-do-dia-v1';
 const FOCUS_ICON = {'Gramática': 'book', 'Vocabulário': 'pen', 'Situação nos EUA': 'plane', 'Entrevista': 'brief', 'Conversa livre': 'ball', 'Revisão': 'loop'};
 
@@ -32,10 +34,21 @@ function speak(text, i = 0, queue = false, hooks = {}) {
 
 /* ---------- microfone ---------- */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const MIC_ERR = {
+  'network': 'Sem internet. O reconhecimento de voz precisa de conexão.',
+  'not-allowed': 'Sem permissão. Permita o microfone nas configurações do navegador.',
+  'service-not-allowed': 'O reconhecimento de voz está bloqueado neste aparelho. Permita o microfone e o ditado nas configurações.',
+  'language-not-supported': 'O reconhecimento de voz em inglês não está disponível neste aparelho. Instale o idioma inglês (EUA) ou use o Chrome.',
+  'audio-capture': 'Microfone não encontrado. Confira se ele está conectado e se outro app não está usando.',
+  'no-speech': 'Não ouvi nada. Toque e fale de novo.',
+  'aborted': 'A gravação foi interrompida. Toque e fale de novo.'
+};
+// onText(final, parcial, terminou, erro): o erro só chega quando nada foi reconhecido.
 function listen(onText, onState) {
   if (!SR) return null;
   const r = new SR(); r.lang = 'en-US'; r.interimResults = true;
-  let final = '';
+  let final = '', err = '', over = false;
+  const finish = () => { if (over) return; over = true; onState(false); onText(final.trim(), '', true, final.trim() ? '' : err); };
   r.onresult = e => {
     let interim = '';
     for (let i = e.resultIndex; i < e.results.length; i++) {
@@ -43,9 +56,10 @@ function listen(onText, onState) {
     }
     onText(final.trim(), interim, false);
   };
-  r.onend = () => { onState(false); onText(final.trim(), '', true); };
-  r.onerror = e => { if (e.error === 'not-allowed') onText('', '', true, 'Permita o microfone nas configurações do navegador.'); };
-  onState(true); r.start();
+  r.onend = finish;
+  r.onerror = e => { err = MIC_ERR[e.error] || `Erro no microfone (${e.error}). Tente de novo.`; finish(); };
+  onState(true);
+  try { r.start(); } catch (e) { err = 'Não consegui ligar o microfone. Tente de novo.'; finish(); }
   return r;
 }
 
@@ -79,18 +93,19 @@ addEventListener('hashchange', () => go(location.hash.slice(1)));
 
 /* ---------- trilha ---------- */
 function unlocked() { return Math.max(S.cur, ...Object.keys(S.scores).map(Number), 0); }
+function unlockNext() { const u = unlocked(); if (S.scores[u] >= PASS && u < L.length - 1) { S.cur = u + 1; save(); } }
 function drawPath() {
   $('#date').textContent = new Date().toLocaleDateString('pt-BR', {weekday: 'long', day: 'numeric', month: 'long'});
   const u = unlocked();
   $('#path').innerHTML = '<span class="fill" id="pfill"></span>' + L.map((l, i) => {
-    const st = i === li ? 'cur' : S.scores[i] >= 8 ? 'done' : i > u ? 'lock' : '';
+    const st = i === li ? 'cur' : S.scores[i] >= PASS ? 'done' : i > u ? 'lock' : '';
     const dot = st === 'done' ? icon('check') : st === 'lock' ? icon('lock') : st === 'cur' ? icon('play') : `<span style="font-size:13px;font-weight:600">${i + 1}</span>`;
     const sub = S.scores[i] != null ? `${l.focus}, nota ${S.scores[i]}` : l.focus;
     return `<button class="node ${st}" data-pick="${i}" ${st === 'lock' ? 'disabled' : ''}><span class="dot">${dot}</span><span class="tile">${icon(FOCUS_ICON[l.focus] || 'book')}</span><span><b>${esc(l.title)}</b><small>${esc(sub)}</small></span><span class="go">${st === 'lock' ? '' : icon('chev')}</span></button>`;
   }).join('');
   const nodes = [...document.querySelectorAll('.node')], last = nodes[Math.min(u, nodes.length - 1)];
   requestAnimationFrame(() => { const f = $('#pfill'); if (f && last) f.style.height = Math.max(0, last.offsetTop + last.offsetHeight / 2 - 24) + 'px'; });
-  $('#streak1').textContent = S.streak || 0;
+  $('#streak1').textContent = days(S.streak || 0);
 }
 $('#path').addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (b && !b.disabled) { openLesson(+b.dataset.pick); go('aprender'); } });
 
@@ -197,12 +212,19 @@ function drawEx() {
   $('#exs').innerHTML = lesson.exercises.map((x, i) => `<div class="exq"><label for="ex${i}">${esc(x[0])}</label><input id="ex${i}" autocomplete="off" autocapitalize="off"><div class="res" id="er${i}"></div></div>`).join('');
   $('#eval').innerHTML = '';
 }
+// Respostas aceitas. Com lacuna "___", vale a palavra sozinha, a frase com a lacuna preenchida ou a versão certa.
+function accepted(x) {
+  if (!x[0].includes('___')) return x[1].map(norm);
+  const phrase = x[0].replace(/^[^:_]+:\s*/, '').replace(/\([^)]*\)/g, ' ');
+  const fill = a => norm(phrase.replace('___', () => a)).replace(/ '/g, "'"); // "I 'm" vira "I'm"
+  return [...x[1].map(norm), ...x[1].map(fill), norm(x[2])];
+}
 $('#check').onclick = () => {
   answers = {};
   lesson.exercises.forEach((x, i) => {
     const v = $('#ex' + i).value, out = $('#er' + i);
     if (!x[1].length) { out.innerHTML = `<span class="mut">Resposta livre. Um exemplo:</span> ${esc(x[2])}`; return; }
-    const ok = x[1].some(a => norm(a) === norm(v)); answers[i] = ok;
+    const ok = accepted(x).includes(norm(v)); answers[i] = ok;
     out.innerHTML = ok ? '<span class="w-ok">Certo!</span>' : `<span class="w-no">${v.trim() ? 'Quase.' : 'Em branco.'}</span> Versão certa: ${esc(x[2])}`;
   });
 };
@@ -210,38 +232,55 @@ $('#finish').onclick = () => {
   $('#check').onclick();
   const auto = Object.values(answers), ex = auto.length ? auto.filter(Boolean).length / auto.length : 0;
   const sv = lesson.repeat.map((_, i) => shadowScores[i] || 0), sh = sv.reduce((a, b) => a + b, 0) / sv.length / 100;
-  const score = Math.round((ex * 6 + sh * 4) * 10) / 10;
+  const score = Math.round((SR ? ex * 6 + sh * 4 : ex * 10) * 10) / 10; // sem reconhecimento de voz, só os exercícios contam
   const now = new Date(), y = new Date(), y2 = new Date(); y.setDate(y.getDate() - 1); y2.setDate(y2.getDate() - 2);
   const today = dayKey(now);
   if (S.lastDate !== today) S.streak = (S.lastDate === dayKey(y) || (now.getDay() === 1 && S.lastDate === dayKey(y2))) ? (S.streak || 0) + 1 : 1;
   S.lastDate = today; S.last = score; S.scores[li] = Math.max(S.scores[li] || 0, score);
   let msg;
-  if (score >= 8) { msg = 'Muito bem! A próxima lição está liberada na trilha.'; if (li === unlocked() && li < L.length - 1) S.cur = li + 1; }
-  else if (score >= 6) msg = 'Bom trabalho. Refaça os exercícios e as frases que ficaram em vermelho para passar de 8.';
+  const next = li < L.length - 1 ? 'A próxima lição está liberada na trilha.' : 'Esta é a última lição da trilha.';
+  if (score >= 8) msg = 'Muito bem! ' + next;
+  else if (score >= PASS) msg = 'Bom trabalho! ' + next + ' Para subir a nota, repita as frases e os exercícios.';
   else msg = 'Vale refazer esta lição com calma, ouvindo cada frase antes de repetir.';
-  save(); drawPath();
-  $('#eval').innerHTML = `<div class="panel" style="text-align:center"><div class="score">${score}</div><div class="mut">de 10</div><p>Exercícios ${Math.round(ex * 100)}%, repetição ${Math.round(sh * 100)}%</p><p class="msg"></p><button class="cta" data-go="trilha">Voltar para a trilha</button></div>`;
+  unlockNext(); save(); drawPath();
+  const parts = `Exercícios ${Math.round(ex * 100)}%` + (SR ? `, repetição ${Math.round(sh * 100)}%` : '');
+  const note = !SR ? '<p class="mut">Este navegador não reconhece voz, então a nota veio só dos exercícios.</p>'
+    : !Object.keys(shadowScores).length ? '<div class="result mid"><div>Você não gravou nenhuma frase. A repetição na aba Falar vale 40% da nota.<br><button class="sm" data-go="falar" style="margin-top:8px">Gravar frases agora</button></div></div>' : '';
+  $('#eval').innerHTML = `<div class="panel" style="text-align:center"><div class="score">${score}</div><div class="mut">de 10</div><p>${parts}</p><p class="msg"></p>${note}<button class="cta" data-go="trilha">Voltar para a trilha</button></div>`;
   $('#eval .msg').textContent = msg;
 };
 
 /* ---------- progresso ---------- */
 function drawProgress() {
-  const done = Object.values(S.scores).filter(s => s >= 8).length, pct = Math.round(100 * done / L.length);
+  const done = Object.values(S.scores).filter(s => s >= PASS).length, pct = Math.round(100 * done / L.length);
   const vals = Object.values(S.scores), avg = vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : '–';
   const r = 56, c = 2 * Math.PI * r;
   $('#ring').innerHTML = `<svg width="132" height="132"><circle cx="66" cy="66" r="${r}" fill="none" stroke="#2e2252" stroke-width="12"/><circle cx="66" cy="66" r="${r}" fill="none" stroke="#5ee6b0" stroke-width="12" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - pct / 100)}"/></svg><div><span><b>${pct}%</b><span class="mut">da fase 1</span></span></div>`;
   $('#tdone').textContent = done; $('#tavg').textContent = avg; $('#tsh').textContent = S.spoken;
-  $('#streak2').textContent = S.streak || 0;
+  $('#streak2').textContent = days(S.streak || 0);
   const high = vals.filter(s => s >= 9).length;
-  const goals = [['Concluir 6 lições', done, 6], ['Falar 50 frases em voz alta', S.spoken, 50], ['Tirar 9 ou mais em 3 lições', high, 3], ['Estudar 7 dias seguidos', S.streak || 0, 7]];
-  $('#ms').innerHTML = goals.map(g => { const ok = g[1] >= g[2]; return `<div class="ms ${ok ? 'done' : ''}"><span class="ck">${ok ? icon('check') : ''}</span><div style="flex:1"><div class="row" style="justify-content:space-between"><span>${g[0]}</span><span class="mut">${Math.min(g[1], g[2])}/${g[2]}</span></div><div class="bar"><i style="width:${Math.min(100, 100 * g[1] / g[2])}%"></i></div></div></div>`; }).join('');
+  const goals = [['Concluir 6 lições', done, 6, 'trilha', 'Continuar a trilha'], ['Falar 50 frases em voz alta', S.spoken, 50, 'falar', 'Gravar frases agora'], ['Tirar 9 ou mais em 3 lições', high, 3, 'praticar', 'Refazer os exercícios'], ['Estudar 7 dias seguidos', S.streak || 0, 7, 'aprender', 'Fazer a lição de hoje']];
+  $('#ms').innerHTML = goals.map(g => { const ok = g[1] >= g[2]; return `<div class="ms ${ok ? 'done' : ''}"><span class="ck">${ok ? icon('check') : ''}</span><div style="flex:1"><div class="row" style="justify-content:space-between"><span>${g[0]}</span><span class="mut">${Math.min(g[1], g[2])}/${g[2]}</span></div><div class="bar"><i style="width:${Math.min(100, 100 * g[1] / g[2])}%"></i></div>${ok ? '' : `<button class="sm" data-goal="${g[3]}" style="margin-top:10px">${g[4]}</button>`}</div></div>`; }).join('');
 }
+$('#ms').addEventListener('click', e => {
+  const b = e.target.closest('[data-goal]'); if (!b) return;
+  const to = b.dataset.goal, busy = Object.keys(shadowScores).length && !$('#eval').innerHTML; // lição começada e não concluída
+  if (to === 'aprender' && !busy && li !== unlocked()) openLesson(unlocked());
+  if (to === 'praticar' && !busy) {
+    // Refaz uma lição que ainda pode chegar a 9: a aberta ou, se não servir, a de maior nota abaixo de 9.
+    const best = Object.keys(S.scores).map(Number).filter(i => L[i] && S.scores[i] < 9).sort((a, z) => S.scores[z] - S.scores[a])[0];
+    const i = S.scores[li] < 9 ? li : best ?? unlocked();
+    if (i !== li) openLesson(i); else if ($('#eval').innerHTML) drawEx();
+  }
+  go(to);
+});
 
 /* ---------- montar ---------- */
 function openLesson(i) {
   li = i; lesson = L[i]; shadowScores = {}; answers = {};
   drawPath(); drawReview(); drawLearn(); drawListen(); drawSpeak(); drawEx();
 }
+unlockNext(); // quem já tem nota para passar na lição atual
 openLesson(Math.min(S.cur, L.length - 1));
 go(location.hash.slice(1));
 
